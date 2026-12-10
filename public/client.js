@@ -201,13 +201,13 @@
   function setConnectionStatus(state) {
     connStatus.classList.remove('status-connected', 'status-connecting', 'status-offline');
     if (state === 'connected') {
-      connStatus.textContent = 'Verbunden';
+      connStatus.textContent = 'LINK OK';
       connStatus.classList.add('status-connected');
     } else if (state === 'connecting') {
-      connStatus.textContent = 'Verbinde…';
+      connStatus.textContent = 'SYNC...';
       connStatus.classList.add('status-connecting');
     } else {
-      connStatus.textContent = 'Getrennt – Reconnect…';
+      connStatus.textContent = 'NO LINK';
       connStatus.classList.add('status-offline');
     }
   }
@@ -397,13 +397,13 @@
         if (msg.event === 'powerup') {
           const who = msg.side === 'left' ? 'PC 1' : msg.side === 'right' ? 'PC 2' : '';
           if (msg.kind === 'wormhole') {
-            showToast(`🌀 WURMLOCH! ${who} springt auf den Gegner-Screen!`, true);
+            showToast(`WURMLOCH! ${who} springt auf den Gegner-Screen`, true);
             if (window.SpaceParallax) window.SpaceParallax.recoil(0.9);
           } else if (msg.kind === 'emp') {
-            showToast(`⚡ EMP! ${who} löscht alle Laser & verlangsamt Gegner!`, true);
+            showToast(`EMP! ${who} löscht Laser & verlangsamt Gegner`, true);
             if (window.SpaceParallax) window.SpaceParallax.recoil(0.8);
           } else if (msg.kind === 'megalaser') {
-            showToast(`🔥 MEGA-LASER aktiviert (${who})!`, true);
+            showToast(`MEGA-LASER AKTIVIERT (${who})`, true);
           }
         }
         if (window.SpaceParallax && (msg.event === 'hit' || msg.event === 'round_win')) {
@@ -448,10 +448,10 @@
     btnSideLeft.classList.toggle('is-taken', leftTakenByOther);
     btnSideLeft.disabled = leftTakenByOther;
     statusSideLeft.textContent = leftMine
-      ? 'Deine Seite ✓'
+      ? 'BEREIT'
       : leftTakenByOther
-        ? 'Belegt'
-        : 'Frei';
+        ? 'BELEGT'
+        : 'WÄHLEN';
 
     const rightMine = mySide === 'right';
     const rightTakenByOther = takenSides.right && !rightMine;
@@ -459,10 +459,10 @@
     btnSideRight.classList.toggle('is-taken', rightTakenByOther);
     btnSideRight.disabled = rightTakenByOther;
     statusSideRight.textContent = rightMine
-      ? 'Deine Seite ✓'
+      ? 'BEREIT'
       : rightTakenByOther
-        ? 'Belegt'
-        : 'Frei';
+        ? 'BELEGT'
+        : 'WÄHLEN';
 
     const canResume = phase === 'playing' || phase === 'calibration';
     btnResumeGame.classList.toggle('hidden', !canResume);
@@ -471,13 +471,13 @@
   function updateHudRoleBadge() {
     hudRoleBadge.classList.remove('is-left', 'is-right');
     if (mySide === 'left') {
-      hudRoleBadge.textContent = 'REBEL · PC 1';
+      hudRoleBadge.textContent = '1P REBEL';
       hudRoleBadge.classList.add('is-left');
     } else if (mySide === 'right') {
-      hudRoleBadge.textContent = 'IMPERIAL · PC 2';
+      hudRoleBadge.textContent = '2P IMPERIAL';
       hudRoleBadge.classList.add('is-right');
     } else {
-      hudRoleBadge.textContent = 'BEOBACHTER';
+      hudRoleBadge.textContent = 'ZUSCHAUER';
     }
   }
 
@@ -562,19 +562,19 @@
     if (hudCache.powerupKey !== puKey) {
       hudCache.powerupKey = puKey;
       const badges = [];
-      if (sSec) badges.push(`<span class="pu-badge pu-shield">SCHILD ${sSec}s</span>`);
-      if (rSec) badges.push(`<span class="pu-badge pu-rapid">RAPID ${rSec}s</span>`);
-      if (tSec) badges.push(`<span class="pu-badge pu-triple">TRIPLE ${tSec}s</span>`);
-      if (mSec) badges.push(`<span class="pu-badge pu-mega">MEGA ${mSec}s</span>`);
-      if (wSec) badges.push(`<span class="pu-badge pu-wormhole">WURMLOCH ${wSec}s</span>`);
-      if (hSec) badges.push(`<span class="pu-badge pu-homing">HOMING ${hSec}s</span>`);
-      if (slSec) badges.push(`<span class="pu-badge pu-emp">EMP SLOW ${slSec}s</span>`);
+      if (sSec) badges.push(`<span class="pu-badge pu-shield">[SHD ${sSec}s]</span>`);
+      if (rSec) badges.push(`<span class="pu-badge pu-rapid">[RPD ${rSec}s]</span>`);
+      if (tSec) badges.push(`<span class="pu-badge pu-triple">[TRP ${tSec}s]</span>`);
+      if (mSec) badges.push(`<span class="pu-badge pu-mega">[MEGA ${mSec}s]</span>`);
+      if (wSec) badges.push(`<span class="pu-badge pu-wormhole">[WORM ${wSec}s]</span>`);
+      if (hSec) badges.push(`<span class="pu-badge pu-homing">[HOMING ${hSec}s]</span>`);
+      if (slSec) badges.push(`<span class="pu-badge pu-emp">[EMP ${slSec}s]</span>`);
       hudPowerups.innerHTML = badges.join('');
     }
 
     // Opponent HP compact indicator
     const enemyText = enemy
-      ? `Gegner (${enemySide === 'left' ? 'PC 1' : 'PC 2'}): ${enemy.hp}/${enemy.maxHp} HP`
+      ? `${enemySide === 'left' ? 'REB' : 'IMP'} HULL ${enemy.hp}/${enemy.maxHp}`
       : '';
     if (hudCache.enemyHpText !== enemyText) {
       hudCache.enemyHpText = enemyText;
@@ -589,19 +589,19 @@
 
     roundWinnerTitle.classList.remove('side-left-text', 'side-right-text');
     if (winner === 'left') {
-      roundWinnerTitle.textContent = 'PC 1 (LINKS) GEWINNT!';
+      roundWinnerTitle.textContent = 'REBEL VICTORY';
       roundWinnerTitle.classList.add('side-left-text');
     } else if (winner === 'right') {
-      roundWinnerTitle.textContent = 'PC 2 (RECHTS) GEWINNT!';
+      roundWinnerTitle.textContent = 'IMPERIAL VICTORY';
       roundWinnerTitle.classList.add('side-right-text');
     } else {
-      roundWinnerTitle.textContent = 'RUNDE BEENDET';
+      roundWinnerTitle.textContent = 'GEFECHT BEENDET';
     }
 
     if (mySide && winner) {
-      roundSublabel.textContent = mySide === winner ? 'SIEG!' : 'NIEDERLAGE';
+      roundSublabel.textContent = mySide === winner ? 'SIEG' : 'NIEDERLAGE';
     } else {
-      roundSublabel.textContent = 'RUNDE BEENDET';
+      roundSublabel.textContent = 'GEFECHT BEENDET';
     }
   }
 
@@ -618,9 +618,9 @@
   }
 
   function updateMuteButtons() {
-    const icon = audio.isMuted() ? '🔇' : '🔊';
-    btnHudMute.textContent = icon;
-    btnLobbyMute.textContent = icon;
+    const label = audio.isMuted() ? 'SFX OFF' : 'SFX ON';
+    btnHudMute.textContent = label;
+    btnLobbyMute.textContent = label;
   }
 
   function toggleFullscreen() {

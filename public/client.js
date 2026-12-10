@@ -56,8 +56,13 @@
   const statusSideLeft = document.getElementById('status-side-left');
   const statusSideCenter = document.getElementById('status-side-center');
   const statusSideRight = document.getElementById('status-side-right');
+  const midTagLeft = document.getElementById('mid-tag-left');
+  const midTagRight = document.getElementById('mid-tag-right');
+  const midTagCenter = document.getElementById('mid-tag-center');
   const bezelSlider = document.getElementById('bezel-slider');
   const bezelValue = document.getElementById('bezel-value');
+  const btnModeToggle = document.getElementById('btn-mode-toggle');
+  const btnMiddleToggle = document.getElementById('btn-middle-toggle');
   const btnFullscreen = document.getElementById('btn-fullscreen');
   const btnCalibrate = document.getElementById('btn-calibrate');
   const btnStartMatch = document.getElementById('btn-start-match');
@@ -96,6 +101,10 @@
   let screenCount = 2;
   let phase = 'lobby';
   let bezelGap = 0.06;
+  let gameMode = 'auto_expand';
+  let middleMode = 'right';
+  let currentMiddleSide = 'right';
+  let sectorOrder = ['left', 'right'];
   let scores = { left: 0, center: 0, right: 0 };
   let manualLobbyOpen = false;
 
@@ -181,7 +190,10 @@
     dash: false,
     warp: false,
     nova: false,
-    mine: false
+    mine: false,
+    turret: false,
+    cloak: false,
+    salvo: false
   };
   const mouseState = {
     shoot: false,
@@ -216,12 +228,17 @@
 
     const gap = typeof state.bezelGap === 'number' ? state.bezelGap : bezelGap;
     const sc = state.screenCount === 3 ? 3 : 2;
+    const order = Array.isArray(state.sectorOrder) && state.sectorOrder.length === sc
+      ? state.sectorOrder
+      : sc === 3
+        ? ['left', 'center', 'right']
+        : ['left', 'right'];
     if (sc === 3) {
       const b1 = 1.0 + gap * 0.5;
       const b2 = 2.0 + gap * 1.5;
-      if (me.x < b1 - gap * 0.15) activeCameraSide = 'left';
-      else if (me.x > b2 + gap * 0.15) activeCameraSide = 'right';
-      else if (me.x >= b1 + gap * 0.15 && me.x <= b2 - gap * 0.15) activeCameraSide = 'center';
+      if (me.x < b1 - gap * 0.15) activeCameraSide = order[0];
+      else if (me.x > b2 + gap * 0.15) activeCameraSide = order[2];
+      else if (me.x >= b1 + gap * 0.15 && me.x <= b2 - gap * 0.15) activeCameraSide = order[1];
       else if (activeCameraSide === null) activeCameraSide = ownSide;
     } else {
       if (activeCameraSide === null || activeCameraSide === 'center') {
@@ -261,7 +278,10 @@
       dash: keyState.dash || mouseState.dash,
       warp: keyState.warp,
       nova: keyState.nova,
-      mine: keyState.mine
+      mine: keyState.mine,
+      turret: keyState.turret,
+      cloak: keyState.cloak,
+      salvo: keyState.salvo
     };
   }
 
@@ -272,11 +292,12 @@
     lastAimSentAt = performance.now();
     aimDirty = false;
     const newest = snapshots.length > 0 ? snapshots[snapshots.length - 1].state : null;
+    const isMiddle3P = Boolean(newest && newest.screenCount === 3 && mySide === (newest.currentMiddleSide || currentMiddleSide));
     const useWorldAim = Boolean(
       aimX !== null &&
       aimY !== null &&
       newest &&
-      (newest.arenaExpanded || mySide === 'center')
+      (newest.arenaExpanded || isMiddle3P)
     );
     const aimWorld = useWorldAim && renderer.screenToWorld
       ? renderer.screenToWorld(aimX, aimY)
@@ -300,6 +321,9 @@
     keyState.warp = false;
     keyState.nova = false;
     keyState.mine = false;
+    keyState.turret = false;
+    keyState.cloak = false;
+    keyState.salvo = false;
     mouseState.shoot = false;
     mouseState.dash = false;
     aimDirty = false;
@@ -447,6 +471,10 @@
           right: Boolean(msg.takenSides && msg.takenSides.right)
         };
         if (typeof msg.screenCount === 'number') screenCount = msg.screenCount;
+        if (typeof msg.gameMode === 'string') gameMode = msg.gameMode;
+        if (typeof msg.middleMode === 'string') middleMode = msg.middleMode;
+        if (typeof msg.currentMiddleSide === 'string') currentMiddleSide = msg.currentMiddleSide;
+        if (Array.isArray(msg.sectorOrder)) sectorOrder = msg.sectorOrder.slice();
         if (typeof msg.bezelGap === 'number') {
           bezelGap = msg.bezelGap;
           syncBezelSliders(bezelGap);
@@ -502,6 +530,10 @@
       case 'state': {
         const prevPhase = phase;
         if (typeof msg.screenCount === 'number') screenCount = msg.screenCount;
+        if (typeof msg.gameMode === 'string') gameMode = msg.gameMode;
+        if (typeof msg.middleMode === 'string') middleMode = msg.middleMode;
+        if (typeof msg.currentMiddleSide === 'string') currentMiddleSide = msg.currentMiddleSide;
+        if (Array.isArray(msg.sectorOrder)) sectorOrder = msg.sectorOrder.slice();
         if (typeof msg.bezelGap === 'number') {
           bezelGap = msg.bezelGap;
           syncBezelSliders(bezelGap);
@@ -638,6 +670,27 @@
 
     const canResume = phase === 'playing' || phase === 'calibration';
     btnResumeGame.classList.toggle('hidden', !canResume);
+
+    if (btnModeToggle) {
+      btnModeToggle.textContent = gameMode === 'open_world'
+        ? 'MODUS: OPEN WORLD'
+        : gameMode === 'classic'
+          ? 'MODUS: CLASSIC'
+          : 'MODUS: AUTO 15s';
+    }
+    if (btnMiddleToggle) {
+      btnMiddleToggle.textContent = middleMode === 'right'
+        ? 'MITTE: PC 2 IMP'
+        : middleMode === 'center'
+          ? 'MITTE: PC 3 BNT'
+          : middleMode === 'left'
+            ? 'MITTE: PC 1 REB'
+            : 'MITTE: ROTATION';
+    }
+    const activeMid = middleMode === 'rotate' ? currentMiddleSide : middleMode;
+    if (midTagLeft) midTagLeft.classList.toggle('hidden', activeMid !== 'left');
+    if (midTagRight) midTagRight.classList.toggle('hidden', activeMid !== 'right');
+    if (midTagCenter) midTagCenter.classList.toggle('hidden', activeMid !== 'center');
   }
 
   function updateHudRoleBadge() {
@@ -682,14 +735,15 @@
     const rt = Math.max(0, Math.floor(state.roundTime || 0));
     const mins = String(Math.floor(rt / 60)).padStart(2, '0');
     const secs = String(rt % 60).padStart(2, '0');
+    const triggerSec = Math.floor(state.expandTriggerSec || 15);
     let timerMode = 'normal';
-    let timerSuffix = `SEKTOR ${is3P ? '3P' : '2P'}`;
+    let timerSuffix = state.gameMode === 'classic' ? `CLASSIC ${is3P ? '3P' : '2P'}` : `SEKTOR ${is3P ? '3P' : '2P'}`;
     if (state.arenaExpanded) {
       timerMode = 'breach';
-      timerSuffix = 'OPEN SPACE';
-    } else if (state.phase === 'playing' && rt >= 17) {
+      timerSuffix = 'OPEN WORLD';
+    } else if (state.gameMode !== 'classic' && state.phase === 'playing' && rt >= triggerSec - 3) {
       timerMode = 'warn';
-      timerSuffix = `BREACH ${Math.max(1, 20 - rt)}s`;
+      timerSuffix = `BREACH ${Math.max(1, triggerSec - rt)}s`;
     }
     const timerText = `${mins}:${secs} · ${timerSuffix}`;
     if (hudCache.roundTimerText !== timerText || hudCache.roundTimerMode !== timerMode) {
@@ -765,7 +819,8 @@
     const wSec = player.wormhole > 0 ? player.wormhole.toFixed(1) : '';
     const hSec = player.homing > 0 ? player.homing.toFixed(1) : '';
     const slSec = player.slowed > 0 ? player.slowed.toFixed(1) : '';
-    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}`;
+    const cSec = player.cloak > 0 ? player.cloak.toFixed(1) : '';
+    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}|${cSec}`;
     if (hudCache.powerupKey !== puKey) {
       hudCache.powerupKey = puKey;
       const badges = [];
@@ -776,6 +831,7 @@
       if (wSec) badges.push(`<span class="pu-badge pu-wormhole">[WORM ${wSec}s]</span>`);
       if (hSec) badges.push(`<span class="pu-badge pu-homing">[HOMING ${hSec}s]</span>`);
       if (slSec) badges.push(`<span class="pu-badge pu-emp">[EMP ${slSec}s]</span>`);
+      if (cSec) badges.push(`<span class="pu-badge pu-wormhole">[TARN ${cSec}s]</span>`);
       hudPowerups.innerHTML = badges.join('');
     }
 
@@ -793,6 +849,18 @@
     if (myUnlocks.includes('plasma_mines')) {
       const cd = Math.ceil(player.mineCooldown || 0);
       abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[G] MINE ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    if (myUnlocks.includes('turret_beacon')) {
+      const cd = Math.ceil(player.turretCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[R] TURM ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    if (myUnlocks.includes('phase_cloak')) {
+      const cd = Math.ceil(player.cloakCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[C] TARN ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    if (myUnlocks.includes('orbital_beam')) {
+      const cd = Math.ceil(player.salvoCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[X] SALVE ${cd > 0 ? cd + 's' : 'OK'}</span>`);
     }
     const abKey = abItems.join('');
     if (hudCache.abilityKey !== abKey) {
@@ -1182,6 +1250,25 @@
   bezelSlider.addEventListener('input', (e) => onBezelInput(e.target.value));
   calibBezelSlider.addEventListener('input', (e) => onBezelInput(e.target.value));
 
+  if (btnModeToggle) {
+    const modeCycle = ['auto_expand', 'open_world', 'classic'];
+    btnModeToggle.addEventListener('click', () => {
+      const idx = modeCycle.indexOf(gameMode);
+      gameMode = modeCycle[(idx + 1) % modeCycle.length];
+      updateLobbyUI();
+      sendMessage({ type: 'config', gameMode });
+    });
+  }
+  if (btnMiddleToggle) {
+    const midCycle = ['right', 'center', 'left', 'rotate'];
+    btnMiddleToggle.addEventListener('click', () => {
+      const idx = midCycle.indexOf(middleMode);
+      middleMode = midCycle[(idx + 1) % midCycle.length];
+      updateLobbyUI();
+      sendMessage({ type: 'config', middleMode });
+    });
+  }
+
   // Copy LAN URL
   btnCopyUrl.addEventListener('click', async () => {
     const text = lanUrlEl.textContent.trim();
@@ -1273,6 +1360,12 @@
         return 'nova';
       case 'KeyG':
         return 'mine';
+      case 'KeyR':
+        return 'turret';
+      case 'KeyC':
+        return 'cloak';
+      case 'KeyX':
+        return 'salvo';
       default:
         return null;
     }

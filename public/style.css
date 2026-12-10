@@ -1009,6 +1009,58 @@ body {
   color: var(--bone);
 }
 
+.config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  width: 100%;
+  padding-top: 0.25rem;
+}
+
+.bezel-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex: 1 1 240px;
+}
+
+.bezel-row .arcade-slider {
+  max-width: 170px;
+}
+
+.mode-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.mode-btn {
+  border: 1px solid var(--steel-dim);
+  padding: 0.28rem 0.6rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  background: rgba(6, 7, 10, 0.72);
+}
+
+.mode-btn:hover {
+  border-color: var(--gold);
+}
+
+.mid-tag {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.06rem 0.32rem;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-size: 0.56rem;
+  letter-spacing: 0.1em;
+  vertical-align: middle;
+}
+
 /* ==================== TOAST ==================== */
 .toast {
   position: fixed;

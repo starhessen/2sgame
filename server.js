@@ -171,7 +171,15 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
           break;
         }
         case 'config': {
-          game.setBezelGap(msg.bezelGap);
+          if (msg.bezelGap !== undefined) {
+            game.setBezelGap(msg.bezelGap);
+          }
+          if (msg.gameMode !== undefined) {
+            game.setGameMode(msg.gameMode);
+          }
+          if (msg.middleMode !== undefined) {
+            game.setMiddleMode(msg.middleMode);
+          }
           broadcastLobbyUpdate();
           if (game.phase !== 'lobby') {
             broadcastState();

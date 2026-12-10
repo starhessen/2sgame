@@ -5,11 +5,14 @@ const MIN_BEZEL_GAP = 0.0;
 const MAX_BEZEL_GAP = 0.25;
 
 const ALL_SIDES = ['left', 'center', 'right'];
+const GAME_MODES = ['auto_expand', 'open_world', 'classic'];
+const MIDDLE_MODES = ['right', 'center', 'left', 'rotate'];
 
 const PLAYER_RADIUS = 0.032;
 const WALL_MARGIN = 0.02;
 const MAX_HP = 5;
 const PLAYER_SPEED = 0.55;
+const OPEN_WORLD_SPEED_MULT = 1.2;
 const DASH_DURATION = 0.16;
 const DASH_SPEED_MULT = 3.2;
 const DASH_COOLDOWN = 2.0;
@@ -49,14 +52,24 @@ const HOMING_DURATION = 6.0;
 const SLOW_DURATION = 4.0;
 const SLOW_SPEED_MULT = 0.5;
 
-const EXPAND_TRIGGER_SEC = 20.0;
-const EXPAND_DURATION_SEC = 4.0;
-const EXPANDED_HEIGHT = 2.2;
-const OBSTACLE_COUNT = 7;
+const EXPAND_TRIGGER_SEC = 15.0;
+const EXPAND_DURATION_SEC = 3.5;
+const OPEN_WORLD_WIDTH = 4.2;
+const EXPANDED_HEIGHT = 2.4;
+const OBSTACLE_COUNT = 9;
+const OBSTACLE_HP = 3;
+const PORTAL_RADIUS = 0.055;
+const PORTAL_COOLDOWN = 1.6;
 
 const WARP_COOLDOWN = 9.0;
 const NOVA_COOLDOWN = 10.0;
 const MINE_COOLDOWN = 8.0;
+const TURRET_COOLDOWN = 11.0;
+const TURRET_LIFETIME = 9.0;
+const TURRET_FIRE_INTERVAL = 1.2;
+const CLOAK_COOLDOWN = 10.0;
+const CLOAK_DURATION = 2.6;
+const SALVO_COOLDOWN = 12.0;
 const DRONE_FIRE_INTERVAL = 1.8;
 const MINE_TRIGGER_RADIUS = 0.085;
 const MINE_RADIUS = 0.02;
@@ -102,6 +115,27 @@ const UNLOCK_CATALOG = [
     key: null
   },
   {
+    id: 'overclock_thrusters',
+    name: 'OVERCLOCK-SCHUB',
+    desc: '+22% Schiffstempo & +15% Feuerrate',
+    type: 'passive',
+    key: null
+  },
+  {
+    id: 'vampire_siphon',
+    name: 'VAMPIR-REAKTOR',
+    desc: 'Jeder 2. Treffer heilt +1 HP (oder +2s Schild)',
+    type: 'passive',
+    key: null
+  },
+  {
+    id: 'split_burst',
+    name: 'SPLITTER-PRISMA',
+    desc: 'Erster Wand-/Astero-Abprall teilt Laser in 2',
+    type: 'passive',
+    key: null
+  },
+  {
     id: 'warp_drive',
     name: 'TAKTIK-WARP',
     desc: '[E/Q] Sprung zum Gegner oder Langstrecken-Blink',
@@ -121,6 +155,27 @@ const UNLOCK_CATALOG = [
     desc: '[G] Legt Annäherungs-Minen im Sektor ab',
     type: 'active',
     key: 'G'
+  },
+  {
+    id: 'turret_beacon',
+    name: 'GESCHÜTZ-BOJE',
+    desc: '[R] Platziert Auto-Geschütz (9s / alle 1.2s)',
+    type: 'active',
+    key: 'R'
+  },
+  {
+    id: 'phase_cloak',
+    name: 'PHASEN-TARNUNG',
+    desc: '[C] 2.6s unsichtbar (+25% Tempo, endet bei Schuss)',
+    type: 'active',
+    key: 'C'
+  },
+  {
+    id: 'orbital_beam',
+    name: 'ORBITAL-SALVE',
+    desc: '[X] Feuert 5-fach Laser-Sperrfeuer in Blickrichtung',
+    type: 'active',
+    key: 'X'
   }
 ];
 
@@ -142,7 +197,10 @@ function emptyKeys() {
     dash: false,
     warp: false,
     nova: false,
-    mine: false
+    mine: false,
+    turret: false,
+    cloak: false,
+    salvo: false
   };
 }
 
@@ -165,12 +223,19 @@ function distSqPointToSegment(px, py, x1, y1, x2, y2) {
 
 class GameEngine {
   /**
-   * Authoritative 60 Hz Cross-Screen Duel simulation engine (2P & 3P + Open-Space + Slot Unlocks).
+   * Authoritative 60 Hz Cross-Screen Duel simulation engine (2P & 3P + Open-World + Slot Unlocks).
    */
   constructor() {
     this.bezelGap = DEFAULT_BEZEL_GAP;
     this.screenCount = 2;
     this.activeSides = ['left', 'right'];
+
+    this.gameMode = 'auto_expand';
+    this.middleMode = 'right';
+    this.rotateIndex = 0;
+    this.currentMiddleSide = 'right';
+    this.sectorOrder = ['left', 'right'];
+
     this.worldWidth = this.baseWorldWidth();
     this.worldHeight = 1.0;
 
@@ -192,8 +257,11 @@ class GameEngine {
     this.nextPowerupId = 1;
     this.nextObstacleId = 1;
     this.nextMineId = 1;
+    this.nextPortalId = 1;
+    this.nextTurretId = 1;
     this.powerupTimer = 0;
     this.nextPowerupIndex = 0;
+    this.obstacleRespawnTimer = 0;
 
     this.inputs = {
       left: { keys: emptyKeys(), aimY: null, aimX: null, aimWorld: null },
@@ -210,33 +278,83 @@ class GameEngine {
     this.powerups = [];
     this.obstacles = [];
     this.mines = [];
+    this.portals = [];
+    this.turrets = [];
   }
 
   baseWorldWidth() {
     return this.screenCount + (this.screenCount - 1) * this.bezelGap;
   }
 
+  _computeSectorOrder() {
+    if (this.screenCount === 2) {
+      this.currentMiddleSide = 'right';
+      return ['left', 'right'];
+    }
+    const rotateSeq = ['right', 'center', 'left'];
+    const mid =
+      this.middleMode === 'rotate'
+        ? rotateSeq[this.rotateIndex % rotateSeq.length]
+        : ALL_SIDES.includes(this.middleMode)
+          ? this.middleMode
+          : 'right';
+    this.currentMiddleSide = mid;
+    const others = ALL_SIDES.filter((s) => s !== mid);
+    return [others[0], mid, others[1]];
+  }
+
+  _refreshSectorOrder() {
+    const prevOrder = this.sectorOrder.slice();
+    this.sectorOrder = this._computeSectorOrder();
+    if (!this.arenaExpanded) {
+      for (const side of this.activeSides) {
+        const p = this.players[side];
+        if (!p) continue;
+        const oldIdx = prevOrder.indexOf(side);
+        const newIdx = this._getScreenIndex(side);
+        if (oldIdx >= 0 && oldIdx !== newIdx) {
+          const relX = p.x - oldIdx * (1.0 + this.bezelGap);
+          p.x = newIdx * (1.0 + this.bezelGap) + relX;
+          p.facing = newIdx === this.screenCount - 1 ? -1 : 1;
+        }
+        this._clampPlayerPosition(side, p);
+      }
+    }
+  }
+
+  _getScreenIndex(side) {
+    const idx = this.sectorOrder.indexOf(side);
+    return idx >= 0 ? idx : 0;
+  }
+
   _hasUnlock(side, upgradeId) {
     return Array.isArray(this.unlocks[side]) && this.unlocks[side].includes(upgradeId);
   }
 
-  _createPlayer(side, alive = true) {
-    const bw = this.baseWorldWidth();
-    let startX = 0.15;
-    if (side === 'center') {
-      startX = 1.0 + this.bezelGap + 0.5;
-    } else if (side === 'right') {
-      startX = bw - 0.15;
+  _createPlayer(side, alive = true, customX = null, customY = 0.5) {
+    const screenIdx = this._getScreenIndex(side);
+    const screenLeft = screenIdx * (1.0 + this.bezelGap);
+    let startX = screenLeft + 0.5;
+    let facing = 1;
+    if (screenIdx === 0) {
+      startX = screenLeft + 0.15;
+      facing = 1;
+    } else if (screenIdx === this.screenCount - 1) {
+      startX = screenLeft + 0.85;
+      facing = -1;
+    }
+
+    if (typeof customX === 'number') {
+      startX = customX;
     }
 
     const overcharged = this._hasUnlock(side, 'overcharge_hull');
     const afterburner = this._hasUnlock(side, 'afterburner_shield');
     const maxHp = overcharged ? MAX_HP + 2 : MAX_HP;
-    const facing = side === 'right' ? -1 : 1;
 
     return {
       x: startX,
-      y: 0.5,
+      y: customY,
       vx: 0,
       vy: 0,
       radius: PLAYER_RADIUS,
@@ -256,18 +374,27 @@ class GameEngine {
       wormhole: 0,
       homing: 0,
       slowed: 0,
+      cloak: 0,
+      portalCooldown: 0,
+      hitCounter: 0,
       facing,
       aimY: null,
       aimAngle: facing >= 0 ? 0 : Math.PI,
       hasDrone: this._hasUnlock(side, 'wing_drones'),
-      droneAngle: side === 'right' ? Math.PI : 0,
+      droneAngle: screenIdx === this.screenCount - 1 ? Math.PI : 0,
       droneFireCooldown: 1.0,
       warpCooldown: 0,
       warpCooldownMax: WARP_COOLDOWN,
       novaCooldown: 0,
       novaCooldownMax: NOVA_COOLDOWN,
       mineCooldown: 0,
-      mineCooldownMax: MINE_COOLDOWN
+      mineCooldownMax: MINE_COOLDOWN,
+      turretCooldown: 0,
+      turretCooldownMax: TURRET_COOLDOWN,
+      cloakCooldown: 0,
+      cloakCooldownMax: CLOAK_COOLDOWN,
+      salvoCooldown: 0,
+      salvoCooldownMax: SALVO_COOLDOWN
     };
   }
 
@@ -283,7 +410,7 @@ class GameEngine {
       return;
     }
 
-    const screenIdx = side === 'left' ? 0 : side === 'center' && this.screenCount === 3 ? 1 : this.screenCount - 1;
+    const screenIdx = this._getScreenIndex(side);
     const screenLeft = screenIdx * (1.0 + this.bezelGap);
     const minX = screenLeft + player.radius + WALL_MARGIN;
     const maxX = screenLeft + 1.0 - player.radius - WALL_MARGIN;
@@ -305,14 +432,12 @@ class GameEngine {
 
     const delta = this.bezelGap - prevGap;
     if (delta !== 0 && !this.arenaExpanded) {
-      if (this.screenCount === 3) {
-        this.players.center.x += delta;
-        this._clampPlayerPosition('center', this.players.center);
-        this.players.right.x += delta * 2;
-        this._clampPlayerPosition('right', this.players.right);
-      } else {
-        this.players.right.x += delta;
-        this._clampPlayerPosition('right', this.players.right);
+      for (const side of this.activeSides) {
+        const idx = this._getScreenIndex(side);
+        if (idx > 0) {
+          this.players[side].x += delta * idx;
+          this._clampPlayerPosition(side, this.players[side]);
+        }
       }
       for (const pu of this.powerups) {
         if (pu.x > 1.0) {
@@ -321,6 +446,27 @@ class GameEngine {
       }
     }
     return this.bezelGap;
+  }
+
+  /**
+   * Sets match expansion mode ('auto_expand', 'open_world', 'classic').
+   */
+  setGameMode(mode) {
+    if (GAME_MODES.includes(mode)) {
+      this.gameMode = mode;
+    }
+    return this.gameMode;
+  }
+
+  /**
+   * Sets which player occupies the center monitor in 3-player mode.
+   */
+  setMiddleMode(mode) {
+    if (MIDDLE_MODES.includes(mode)) {
+      this.middleMode = mode;
+      this._refreshSectorOrder();
+    }
+    return this.middleMode;
   }
 
   /**
@@ -338,7 +484,10 @@ class GameEngine {
       dash: Boolean(keys && keys.dash),
       warp: Boolean(keys && keys.warp),
       nova: Boolean(keys && keys.nova),
-      mine: Boolean(keys && keys.mine)
+      mine: Boolean(keys && keys.mine),
+      turret: Boolean(keys && keys.turret),
+      cloak: Boolean(keys && keys.cloak),
+      salvo: Boolean(keys && keys.salvo)
     };
     if (aimY === null || aimY === undefined) {
       target.aimY = null;
@@ -461,6 +610,7 @@ class GameEngine {
   startCalibration(takenSides = null) {
     this.screenCount = takenSides && takenSides.center ? 3 : 2;
     this.activeSides = this.screenCount === 3 ? ['left', 'center', 'right'] : ['left', 'right'];
+    this.sectorOrder = this._computeSectorOrder();
     this.arenaExpanded = false;
     this.expandProgress = 0;
     this.roundTime = 0;
@@ -487,6 +637,8 @@ class GameEngine {
     this.powerups = [];
     this.obstacles = [];
     this.mines = [];
+    this.portals = [];
+    this.turrets = [];
   }
 
   /**
@@ -499,38 +651,76 @@ class GameEngine {
       this.pendingUnlocks = { left: 0, center: 0, right: 0 };
       this.unlockOffers = { left: [], center: [], right: [] };
       this.rerollsLeft = { left: 0, center: 0, right: 0 };
+      this.rotateIndex = 0;
       this.screenCount = takenSides && takenSides.center ? 3 : 2;
     } else if (takenSides && takenSides.center) {
       this.screenCount = 3;
     }
 
     this.activeSides = this.screenCount === 3 ? ['left', 'center', 'right'] : ['left', 'right'];
-    this.arenaExpanded = false;
-    this.expandProgress = 0;
+    this.sectorOrder = this._computeSectorOrder();
     this.roundTime = 0;
-    this.worldHeight = 1.0;
-    this.worldWidth = this.baseWorldWidth();
-
     this.winner = null;
     this.phase = 'playing';
     this.projectiles = [];
     this.powerups = [];
     this.obstacles = [];
     this.mines = [];
+    this.portals = [];
+    this.turrets = [];
     this.powerupTimer = 0;
     this.nextPowerupIndex = 0;
+    this.obstacleRespawnTimer = 0;
 
-    this.players = {
-      left: this._createPlayer('left', true),
-      center: this._createPlayer('center', this.screenCount === 3),
-      right: this._createPlayer('right', true)
-    };
+    if (this.gameMode === 'open_world') {
+      const targetW = Math.max(OPEN_WORLD_WIDTH, this.baseWorldWidth() * 1.45);
+      const targetH = EXPANDED_HEIGHT;
+      this.arenaExpanded = true;
+      this.expandProgress = 1;
+      this.worldWidth = targetW;
+      this.worldHeight = targetH;
+
+      const slotX =
+        this.screenCount === 3
+          ? [0.45, targetW * 0.5, targetW - 0.45]
+          : [0.45, targetW - 0.45];
+
+      this.players = {
+        left: this._createPlayer('left', false),
+        center: this._createPlayer('center', false),
+        right: this._createPlayer('right', false)
+      };
+      for (let i = 0; i < this.sectorOrder.length; i += 1) {
+        const s = this.sectorOrder[i];
+        const p = this._createPlayer(s, true, slotX[i], targetH * 0.5);
+        p.facing = i === this.sectorOrder.length - 1 ? -1 : 1;
+        p.aimAngle = p.facing >= 0 ? 0 : Math.PI;
+        this.players[s] = p;
+      }
+
+      this._spawnObstacles(targetW, targetH);
+      this._spawnPortals(targetW, targetH);
+    } else {
+      this.arenaExpanded = false;
+      this.expandProgress = 0;
+      this.worldHeight = 1.0;
+      this.worldWidth = this.baseWorldWidth();
+
+      this.players = {
+        left: this._createPlayer('left', true),
+        center: this._createPlayer('center', this.screenCount === 3),
+        right: this._createPlayer('right', true)
+      };
+    }
   }
 
   /**
    * Starts next round while keeping accumulated scores and unlocked techs.
    */
   rematch(takenSides = null) {
+    if (this.middleMode === 'rotate' && this.screenCount === 3) {
+      this.rotateIndex = (this.rotateIndex + 1) % 3;
+    }
     this.startMatch(false, takenSides);
   }
 
@@ -576,8 +766,11 @@ class GameEngine {
     let lobbyChanged = false;
     this.roundTime += dt;
 
-    // Trigger giant open-space expansion if players survive past 20s
-    if (!this.arenaExpanded && this.roundTime >= EXPAND_TRIGGER_SEC) {
+    if (
+      this.gameMode === 'auto_expand' &&
+      !this.arenaExpanded &&
+      this.roundTime >= EXPAND_TRIGGER_SEC
+    ) {
       this._triggerArenaExpansion(events);
     }
     if (this.arenaExpanded && this.expandProgress < 1) {
@@ -590,8 +783,10 @@ class GameEngine {
 
     if (this.arenaExpanded) {
       this._updateObstacles(dt);
+      this._updatePortals(dt, events);
     }
 
+    this._updateTurrets(dt, events);
     this._updateMines(dt, events);
     this._updateProjectiles(dt, events);
 
@@ -604,45 +799,78 @@ class GameEngine {
     return lobbyChanged;
   }
 
-  _triggerArenaExpansion(events) {
-    this.arenaExpanded = true;
-    this.expandProgress = 0;
-    const targetW = Math.max(3.6, this.baseWorldWidth() * 1.45);
-    const targetH = EXPANDED_HEIGHT;
+  _createAsteroid(x, y, vx, vy, radius) {
+    return {
+      id: this.nextObstacleId++,
+      x,
+      y,
+      vx,
+      vy,
+      radius,
+      hp: OBSTACLE_HP,
+      maxHp: OBSTACLE_HP,
+      angle: Math.random() * Math.PI * 2,
+      spin: (Math.random() - 0.5) * 0.7
+    };
+  }
 
+  _spawnObstacles(targetW, targetH) {
     this.obstacles = [];
     for (let i = 0; i < OBSTACLE_COUNT; i += 1) {
       const r = 0.055 + Math.random() * 0.045;
-      let ox = 0.25 + ((i + 0.5) / OBSTACLE_COUNT) * (targetW - 0.5);
-      let oy = 0.28 + Math.random() * (targetH - 0.56);
+      let ox = 0.35 + ((i + 0.5) / OBSTACLE_COUNT) * (targetW - 0.7);
+      let oy = 0.3 + Math.random() * (targetH - 0.6);
       ox += (Math.random() - 0.5) * 0.22;
-      ox = clamp(ox, r + 0.12, targetW - r - 0.12);
+      ox = clamp(ox, r + 0.14, targetW - r - 0.14);
 
-      // Avoid spawning directly on top of a player
       for (const side of this.activeSides) {
         const p = this.players[side];
         if (!p.alive) continue;
         const dx = ox - p.x;
         const dy = oy - p.y;
-        if (Math.hypot(dx, dy) < r + 0.25) {
-          oy = oy < targetH * 0.5 ? oy + 0.35 : oy - 0.35;
-          oy = clamp(oy, r + 0.12, targetH - r - 0.12);
+        if (Math.hypot(dx, dy) < r + 0.28) {
+          oy = oy < targetH * 0.5 ? oy + 0.42 : oy - 0.42;
+          oy = clamp(oy, r + 0.14, targetH - r - 0.14);
         }
       }
 
       const speed = 0.03 + Math.random() * 0.045;
       const dir = Math.random() * Math.PI * 2;
-      this.obstacles.push({
-        id: this.nextObstacleId++,
-        x: ox,
-        y: oy,
-        vx: Math.cos(dir) * speed,
-        vy: Math.sin(dir) * speed,
-        radius: r,
-        angle: Math.random() * Math.PI * 2,
-        spin: (Math.random() - 0.5) * 0.7
-      });
+      this.obstacles.push(
+        this._createAsteroid(ox, oy, Math.cos(dir) * speed, Math.sin(dir) * speed, r)
+      );
     }
+  }
+
+  _spawnPortals(targetW, targetH) {
+    const idA = this.nextPortalId++;
+    const idB = this.nextPortalId++;
+    this.portals = [
+      {
+        id: idA,
+        targetId: idB,
+        x: targetW * 0.24,
+        y: targetH * 0.28,
+        radius: PORTAL_RADIUS
+      },
+      {
+        id: idB,
+        targetId: idA,
+        x: targetW * 0.76,
+        y: targetH * 0.72,
+        radius: PORTAL_RADIUS
+      }
+    ];
+  }
+
+  _triggerArenaExpansion(events) {
+    this.arenaExpanded = true;
+    this.expandProgress = 0;
+    const targetW = Math.max(OPEN_WORLD_WIDTH, this.baseWorldWidth() * 1.45);
+    const targetH = EXPANDED_HEIGHT;
+
+    this._spawnObstacles(targetW, targetH);
+    this._spawnPortals(targetW, targetH);
 
     events.push(
       this._makeEvent('arena_expand', this.worldWidth * 0.5, this.worldHeight * 0.5, null, null, 'open_space')
@@ -651,7 +879,7 @@ class GameEngine {
 
   _stepArenaExpansion(dt) {
     const baseW = this.baseWorldWidth();
-    const targetW = Math.max(3.6, baseW * 1.45);
+    const targetW = Math.max(OPEN_WORLD_WIDTH, baseW * 1.45);
     const prevW = this.worldWidth;
     const prevH = this.worldHeight;
 
@@ -685,6 +913,10 @@ class GameEngine {
       m.x += shiftX;
       m.y += shiftY;
     }
+    for (const t of this.turrets) {
+      t.x += shiftX;
+      t.y += shiftY;
+    }
   }
 
   _updateObstacles(dt) {
@@ -709,7 +941,6 @@ class GameEngine {
         ob.vy = -Math.abs(ob.vy);
       }
 
-      // Gently separate ships overlapping obstacles
       for (const side of this.activeSides) {
         const p = this.players[side];
         if (!p.alive) continue;
@@ -726,17 +957,87 @@ class GameEngine {
         }
       }
     }
+
+    if (this.obstacles.length < 5) {
+      this.obstacleRespawnTimer += dt;
+      if (this.obstacleRespawnTimer >= 4.5) {
+        this.obstacleRespawnTimer = 0;
+        const r = 0.055 + Math.random() * 0.04;
+        const fromLeft = Math.random() < 0.5;
+        const ox = fromLeft ? r + 0.1 : this.worldWidth - r - 0.1;
+        const oy = 0.25 + Math.random() * Math.max(0.4, this.worldHeight - 0.5);
+        const vx = (fromLeft ? 1 : -1) * (0.04 + Math.random() * 0.04);
+        const vy = (Math.random() - 0.5) * 0.05;
+        this.obstacles.push(this._createAsteroid(ox, oy, vx, vy, r));
+      }
+    }
   }
 
-  _findNearestEnemy(side, player) {
+  _updatePortals(dt, events) {
+    if (this.portals.length < 2) return;
+    const byId = new Map(this.portals.map((p) => [p.id, p]));
+
+    for (const side of this.activeSides) {
+      const player = this.players[side];
+      if (!player || !player.alive || player.portalCooldown > 0) continue;
+      for (const portal of this.portals) {
+        const dx = player.x - portal.x;
+        const dy = player.y - portal.y;
+        const r = portal.radius + player.radius * 0.5;
+        if (dx * dx + dy * dy <= r * r) {
+          const dest = byId.get(portal.targetId);
+          if (!dest) continue;
+          events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'wormhole'));
+          player.x = dest.x;
+          player.y = dest.y;
+          player.portalCooldown = PORTAL_COOLDOWN;
+          this._clampPlayerPosition(side, player);
+          events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'wormhole_exit'));
+          break;
+        }
+      }
+    }
+
+    for (const proj of this.projectiles) {
+      if (proj.owner === 'calibration') continue;
+      if (proj.portalCooldown > 0) {
+        proj.portalCooldown = Math.max(0, proj.portalCooldown - dt);
+        continue;
+      }
+      for (const portal of this.portals) {
+        const dx = proj.x - portal.x;
+        const dy = proj.y - portal.y;
+        const r = portal.radius + proj.radius;
+        if (dx * dx + dy * dy <= r * r) {
+          const dest = byId.get(portal.targetId);
+          if (!dest) continue;
+          proj.vx *= 1.15;
+          proj.vy *= 1.15;
+          const speed = Math.hypot(proj.vx, proj.vy) || 1;
+          const nx = proj.vx / speed;
+          const ny = proj.vy / speed;
+          proj.x = dest.x + nx * (dest.radius + proj.radius + 0.01);
+          proj.y = dest.y + ny * (dest.radius + proj.radius + 0.01);
+          proj.prevX = dest.x;
+          proj.prevY = dest.y;
+          proj.portalCooldown = 0.28;
+          events.push(this._makeEvent('bounce', proj.x, proj.y, proj.owner, null, null));
+          break;
+        }
+      }
+    }
+  }
+
+  _findNearestEnemy(side, source, ignoreCloaked = true) {
     let best = null;
     let bestDistSq = Infinity;
     for (const otherSide of this.activeSides) {
       if (otherSide === side) continue;
       const other = this.players[otherSide];
       if (!other || !other.alive) continue;
-      const dx = other.x - player.x;
-      const dy = other.y - player.y;
+      if (ignoreCloaked && other.cloak > 0) continue;
+      const dx = other.x - source.x;
+      const dy = other.y - source.y;
       const dSq = dx * dx + dy * dy;
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
@@ -762,41 +1063,51 @@ class GameEngine {
     player.megaLaser = Math.max(0, player.megaLaser - dt);
     player.homing = Math.max(0, player.homing - dt);
     player.slowed = Math.max(0, player.slowed - dt);
+    player.cloak = Math.max(0, player.cloak - dt);
+    player.portalCooldown = Math.max(0, player.portalCooldown - dt);
     player.warpCooldown = Math.max(0, player.warpCooldown - dt);
     player.novaCooldown = Math.max(0, player.novaCooldown - dt);
     player.mineCooldown = Math.max(0, player.mineCooldown - dt);
+    player.turretCooldown = Math.max(0, player.turretCooldown - dt);
+    player.cloakCooldown = Math.max(0, player.cloakCooldown - dt);
+    player.salvoCooldown = Math.max(0, player.salvoCooldown - dt);
 
+    const screenIdx = this._getScreenIndex(side);
     const prevWormhole = player.wormhole;
     player.wormhole = Math.max(0, player.wormhole - dt);
     if (prevWormhole > 0 && player.wormhole <= 0 && !this.arenaExpanded) {
       events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'wormhole_return'));
-      if (side === 'left') {
-        player.x = 0.22;
-      } else if (side === 'center' && this.screenCount === 3) {
-        player.x = 1.0 + this.bezelGap + 0.5;
+      const screenLeft = screenIdx * (1.0 + this.bezelGap);
+      if (screenIdx === 0) {
+        player.x = screenLeft + 0.22;
+        player.facing = 1;
+      } else if (screenIdx === this.screenCount - 1) {
+        player.x = screenLeft + 0.78;
+        player.facing = -1;
       } else {
-        player.x = this.worldWidth - 0.22;
+        player.x = screenLeft + 0.5;
       }
-      player.facing = side === 'right' ? -1 : 1;
       events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'wormhole_return'));
     }
 
-    const nearest = this._findNearestEnemy(side, player);
-    if (this.arenaExpanded || side === 'center' || player.wormhole > 0) {
+    const nearest = this._findNearestEnemy(side, player, true);
+    const isMiddle3P = this.screenCount === 3 && side === this.currentMiddleSide;
+
+    if (this.arenaExpanded || isMiddle3P || player.wormhole > 0) {
       if (nearest) {
         player.facing = nearest.player.x >= player.x ? 1 : -1;
       }
     } else {
-      player.facing = side === 'right' ? -1 : 1;
+      player.facing = screenIdx === this.screenCount - 1 ? -1 : 1;
     }
 
-    // Compute 360° or classic aimAngle
-    if (this.arenaExpanded || side === 'center') {
+    if (this.arenaExpanded || isMiddle3P) {
       if (input.aimWorld) {
         const dx = input.aimWorld.x - player.x;
         const dy = input.aimWorld.y - player.y;
         if (Math.hypot(dx, dy) > 0.01) {
           player.aimAngle = Math.atan2(dy, dx);
+          player.facing = Math.cos(player.aimAngle) >= 0 ? 1 : -1;
         }
       } else if (nearest) {
         player.aimAngle = Math.atan2(nearest.player.y - player.y, nearest.player.x - player.x);
@@ -818,7 +1129,6 @@ class GameEngine {
       moveY /= mag;
     }
 
-    // Active unlocked abilities: Warp Drive, Ion Nova, Gravity Mines
     if (keys.warp && this._hasUnlock(side, 'warp_drive') && player.warpCooldown <= 0) {
       this._activateWarpDrive(side, player, moveX, moveY, mag, events);
     }
@@ -828,8 +1138,16 @@ class GameEngine {
     if (keys.mine && this._hasUnlock(side, 'plasma_mines') && player.mineCooldown <= 0) {
       this._activateGravityMine(side, player, events);
     }
+    if (keys.turret && this._hasUnlock(side, 'turret_beacon') && player.turretCooldown <= 0) {
+      this._activateTurretBeacon(side, player, events);
+    }
+    if (keys.cloak && this._hasUnlock(side, 'phase_cloak') && player.cloakCooldown <= 0) {
+      this._activatePhaseCloak(side, player, events);
+    }
+    if (keys.salvo && this._hasUnlock(side, 'orbital_beam') && player.salvoCooldown <= 0) {
+      this._activateOrbitalSalvo(side, player, events);
+    }
 
-    // Dash
     if (keys.dash && player.dashCooldown <= 0 && player.dashTimer <= 0) {
       player.dashTimer = DASH_DURATION;
       player.dashCooldown = player.dashCooldownMax;
@@ -847,14 +1165,19 @@ class GameEngine {
     }
 
     const slowMult = player.slowed > 0 ? SLOW_SPEED_MULT : 1.0;
+    const overclockMult = this._hasUnlock(side, 'overclock_thrusters') ? 1.22 : 1.0;
+    const openWorldMult = this.arenaExpanded ? OPEN_WORLD_SPEED_MULT : 1.0;
+    const cloakMult = player.cloak > 0 ? 1.25 : 1.0;
+    const moveMult = slowMult * overclockMult * openWorldMult * cloakMult;
+
     if (player.dashTimer > 0) {
       player.dashTimer = Math.max(0, player.dashTimer - dt);
-      const speed = PLAYER_SPEED * DASH_SPEED_MULT * slowMult;
+      const speed = PLAYER_SPEED * DASH_SPEED_MULT * moveMult;
       player.vx = player.dashDirX * speed;
       player.vy = player.dashDirY * speed;
     } else {
-      player.vx = moveX * PLAYER_SPEED * slowMult;
-      player.vy = moveY * PLAYER_SPEED * slowMult;
+      player.vx = moveX * PLAYER_SPEED * moveMult;
+      player.vy = moveY * PLAYER_SPEED * moveMult;
     }
 
     player.x += player.vx * dt;
@@ -865,7 +1188,6 @@ class GameEngine {
       this._fireLaser(side, player, events);
     }
 
-    // Companion wing drone auto-fire
     if (player.hasDrone) {
       player.droneAngle = (player.droneAngle + dt * 2.6) % (Math.PI * 2);
       player.droneFireCooldown -= dt;
@@ -907,14 +1229,10 @@ class GameEngine {
       events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'wormhole_exit'));
     } else {
       player.wormhole = 3.5;
-      const target = this._findNearestEnemy(side, player);
+      const target = this._findNearestEnemy(side, player, false);
       const targetScreenIdx = target
-        ? target.side === 'left'
-          ? 0
-          : target.side === 'center' && this.screenCount === 3
-            ? 1
-            : this.screenCount - 1
-        : side === 'left'
+        ? this._getScreenIndex(target.side)
+        : this._getScreenIndex(side) === 0
           ? this.screenCount - 1
           : 0;
       player.x = targetScreenIdx * (1.0 + this.bezelGap) + 0.5;
@@ -968,12 +1286,73 @@ class GameEngine {
     events.push(this._makeEvent('dash', player.x, player.y, side, null, 'mine'));
   }
 
+  _activateTurretBeacon(side, player, events) {
+    player.turretCooldown = player.turretCooldownMax;
+    const owned = this.turrets.filter((t) => t.owner === side);
+    if (owned.length >= 2) {
+      const oldest = owned[0];
+      this.turrets = this.turrets.filter((t) => t.id !== oldest.id);
+    }
+    this.turrets.push({
+      id: this.nextTurretId++,
+      owner: side,
+      x: player.x,
+      y: player.y,
+      ttl: TURRET_LIFETIME,
+      fireCooldown: 0.45,
+      angle: player.aimAngle
+    });
+    events.push(this._makeEvent('dash', player.x, player.y, side, null, 'turret'));
+  }
+
+  _activatePhaseCloak(side, player, events) {
+    player.cloakCooldown = player.cloakCooldownMax;
+    player.cloak = CLOAK_DURATION;
+    events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'cloak'));
+  }
+
+  _activateOrbitalSalvo(side, player, events) {
+    player.salvoCooldown = player.salvoCooldownMax;
+    player.cloak = 0;
+    const offsets = [-0.36, -0.18, 0, 0.18, 0.36];
+    const speed = LASER_SPEED * 1.15;
+    const forward = player.radius + LASER_RADIUS + 0.008;
+    const ricochetPro = this._hasUnlock(side, 'ricochet_pro');
+    const maxBounces = ricochetPro ? MAX_BOUNCES + 3 : MAX_BOUNCES;
+
+    for (const off of offsets) {
+      const a = player.aimAngle + off;
+      const sx = player.x + Math.cos(a) * forward;
+      const sy = player.y + Math.sin(a) * forward;
+      this.projectiles.push({
+        id: this.nextProjectileId++,
+        owner: side,
+        kind: 'laser',
+        x: sx,
+        y: sy,
+        prevX: player.x,
+        prevY: player.y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        radius: LASER_RADIUS * 1.1,
+        damage: 1,
+        bounces: 0,
+        maxBounces
+      });
+    }
+    events.push(this._makeEvent('shoot', player.x, player.y, side, null, 'megalaser'));
+  }
+
   _fireLaser(side, player, events) {
+    player.cloak = 0;
     const isMega = player.megaLaser > 0;
     const isHoming = !isMega && player.homing > 0;
     let cooldown = player.rapidFire > 0 ? RAPID_SHOOT_COOLDOWN : SHOOT_COOLDOWN;
     if (isMega) {
       cooldown = player.rapidFire > 0 ? MEGA_SHOOT_COOLDOWN * 0.65 : MEGA_SHOOT_COOLDOWN;
+    }
+    if (this._hasUnlock(side, 'overclock_thrusters')) {
+      cooldown *= 0.85;
     }
     player.shootCooldown = cooldown;
 
@@ -1032,6 +1411,21 @@ class GameEngine {
     const target = this.players[targetSide];
     if (!target || !target.alive) return;
 
+    if (attackerSide && ALL_SIDES.includes(attackerSide) && this._hasUnlock(attackerSide, 'vampire_siphon')) {
+      const attacker = this.players[attackerSide];
+      if (attacker && attacker.alive) {
+        attacker.hitCounter = (attacker.hitCounter || 0) + 1;
+        if (attacker.hitCounter % 2 === 0) {
+          if (attacker.hp < attacker.maxHp) {
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + 1);
+          } else {
+            attacker.shield = Math.max(attacker.shield, 2.0);
+          }
+          events.push(this._makeEvent('powerup', attacker.x, attacker.y, attackerSide, null, 'heal'));
+        }
+      }
+    }
+
     if (target.shield > 0) {
       target.shield = 0;
       if (dmg > 1) {
@@ -1055,7 +1449,6 @@ class GameEngine {
         this.scores[winnerSide] += 1;
         this.phase = 'round_over';
 
-        // Award 1 slot-machine unlock pick if winner still has locked techs
         if (this.unlocks[winnerSide].length < UNLOCK_CATALOG.length) {
           this.pendingUnlocks[winnerSide] += 1;
           this.rerollsLeft[winnerSide] = 1;
@@ -1067,6 +1460,43 @@ class GameEngine {
         );
       }
     }
+  }
+
+  _updateTurrets(dt, events) {
+    const remaining = [];
+    for (const turret of this.turrets) {
+      turret.ttl -= dt;
+      if (turret.ttl <= 0) continue;
+      turret.fireCooldown -= dt;
+      const nearest = this._findNearestEnemy(turret.owner, turret, true);
+      if (nearest) {
+        turret.angle = Math.atan2(nearest.player.y - turret.y, nearest.player.x - turret.x);
+        if (turret.fireCooldown <= 0) {
+          turret.fireCooldown = TURRET_FIRE_INTERVAL;
+          const speed = LASER_SPEED * 0.95;
+          const sx = turret.x + Math.cos(turret.angle) * 0.032;
+          const sy = turret.y + Math.sin(turret.angle) * 0.032;
+          this.projectiles.push({
+            id: this.nextProjectileId++,
+            owner: turret.owner,
+            kind: 'laser',
+            x: sx,
+            y: sy,
+            prevX: turret.x,
+            prevY: turret.y,
+            vx: Math.cos(turret.angle) * speed,
+            vy: Math.sin(turret.angle) * speed,
+            radius: LASER_RADIUS * 0.9,
+            damage: 1,
+            bounces: 0,
+            maxBounces: this._hasUnlock(turret.owner, 'ricochet_pro') ? MAX_BOUNCES + 3 : MAX_BOUNCES
+          });
+          events.push(this._makeEvent('shoot', sx, sy, turret.owner, null, null));
+        }
+      }
+      remaining.push(turret);
+    }
+    this.turrets = remaining;
   }
 
   _updateMines(dt, events) {
@@ -1101,21 +1531,58 @@ class GameEngine {
     this.mines = remaining;
   }
 
+  _maybeSpawnSplit(proj, spawnedList) {
+    if (
+      proj.kind !== 'laser' ||
+      proj.isSplit ||
+      proj.hasSplit ||
+      proj.bounces !== 1 ||
+      !this._hasUnlock(proj.owner, 'split_burst')
+    ) {
+      return;
+    }
+    proj.hasSplit = true;
+    const speed = Math.hypot(proj.vx, proj.vy) || LASER_SPEED;
+    const angle = Math.atan2(proj.vy, proj.vx);
+    const a1 = angle + 0.22;
+    const a2 = angle - 0.22;
+    proj.vx = Math.cos(a1) * speed;
+    proj.vy = Math.sin(a1) * speed;
+
+    spawnedList.push({
+      id: this.nextProjectileId++,
+      owner: proj.owner,
+      kind: 'laser',
+      isSplit: true,
+      hasSplit: true,
+      x: proj.x,
+      y: proj.y,
+      prevX: proj.x,
+      prevY: proj.y,
+      vx: Math.cos(a2) * speed,
+      vy: Math.sin(a2) * speed,
+      radius: LASER_RADIUS * 0.85,
+      damage: 1,
+      bounces: proj.bounces,
+      maxBounces: proj.maxBounces
+    });
+  }
+
   _updateProjectiles(dt, events) {
     const remaining = [];
+    const spawnedSplits = [];
 
     for (const proj of this.projectiles) {
       proj.prevX = proj.x;
       proj.prevY = proj.y;
 
-      // Homing lasers steer toward nearest enemy
       if (proj.kind === 'homing' && ALL_SIDES.includes(proj.owner)) {
         let bestTarget = null;
         let bestDistSq = Infinity;
         for (const candidateSide of this.activeSides) {
           if (candidateSide === proj.owner) continue;
           const candidate = this.players[candidateSide];
-          if (!candidate || !candidate.alive) continue;
+          if (!candidate || !candidate.alive || candidate.cloak > 0) continue;
           const dSq = (candidate.x - proj.x) ** 2 + (candidate.y - proj.y) ** 2;
           if (dSq < bestDistSq) {
             bestDistSq = dSq;
@@ -1149,6 +1616,7 @@ class GameEngine {
         if (proj.bounces > limitBounces) {
           destroyed = true;
         } else {
+          this._maybeSpawnSplit(proj, spawnedSplits);
           events.push(this._makeEvent('bounce', proj.x, proj.y, proj.owner, null, null));
         }
       } else if (proj.y >= this.worldHeight - proj.radius) {
@@ -1158,13 +1626,14 @@ class GameEngine {
         if (proj.bounces > limitBounces) {
           destroyed = true;
         } else {
+          this._maybeSpawnSplit(proj, spawnedSplits);
           events.push(this._makeEvent('bounce', proj.x, proj.y, proj.owner, null, null));
         }
       }
 
-      // Reflect off drifting asteroid obstacles in expanded mode
       if (!destroyed && this.arenaExpanded && this.obstacles.length > 0) {
-        for (const ob of this.obstacles) {
+        for (let i = 0; i < this.obstacles.length; i += 1) {
+          const ob = this.obstacles[i];
           const dx = proj.x - ob.x;
           const dy = proj.y - ob.y;
           const minR = ob.radius + proj.radius;
@@ -1180,10 +1649,29 @@ class GameEngine {
               proj.vy -= 2 * dot * ny;
             }
             proj.bounces += 1;
+
+            ob.hp = (ob.hp || OBSTACLE_HP) - (proj.kind === 'mega' ? 2 : 1);
+            if (ob.hp <= 0) {
+              this.obstacles.splice(i, 1);
+              events.push(this._makeEvent('hit', ob.x, ob.y, proj.owner, null, 'asteroid'));
+              if (this.powerups.length < MAX_POWERUPS + 2 && Math.random() < 0.45) {
+                const kind = POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)];
+                this.powerups.push({
+                  id: this.nextPowerupId++,
+                  kind,
+                  x: ob.x,
+                  y: ob.y,
+                  radius: POWERUP_RADIUS
+                });
+              }
+            } else {
+              events.push(this._makeEvent('bounce', proj.x, proj.y, proj.owner, null, null));
+            }
+
             if (proj.bounces > limitBounces) {
               destroyed = true;
             } else {
-              events.push(this._makeEvent('bounce', proj.x, proj.y, proj.owner, null, null));
+              this._maybeSpawnSplit(proj, spawnedSplits);
             }
             break;
           }
@@ -1232,7 +1720,7 @@ class GameEngine {
       remaining.push(proj);
     }
 
-    this.projectiles = remaining;
+    this.projectiles = remaining.concat(spawnedSplits);
   }
 
   _updatePowerups(dt, events) {
@@ -1276,7 +1764,7 @@ class GameEngine {
     } else {
       const spawnSide = this.activeSides[this.nextPowerupIndex % this.activeSides.length];
       this.nextPowerupIndex += 1;
-      const screenIdx = spawnSide === 'left' ? 0 : spawnSide === 'center' && this.screenCount === 3 ? 1 : this.screenCount - 1;
+      const screenIdx = this._getScreenIndex(spawnSide);
       const base = screenIdx * (1.0 + this.bezelGap);
       x = base + 0.14 + Math.random() * 0.72;
       y = 0.15 + Math.random() * 0.7;
@@ -1307,10 +1795,11 @@ class GameEngine {
     } else if (kind === 'wormhole') {
       player.wormhole = WORMHOLE_DURATION;
       if (!this.arenaExpanded) {
-        const nearest = this._findNearestEnemy(side, player);
+        const nearest = this._findNearestEnemy(side, player, false);
         if (nearest) {
-          const targetIdx = nearest.side === 'left' ? 0 : nearest.side === 'center' && this.screenCount === 3 ? 1 : this.screenCount - 1;
-          player.x = targetIdx * (1.0 + this.bezelGap) + (nearest.player.x < targetIdx * (1.0 + this.bezelGap) + 0.5 ? 0.84 : 0.16);
+          const targetIdx = this._getScreenIndex(nearest.side);
+          const base = targetIdx * (1.0 + this.bezelGap);
+          player.x = base + (nearest.player.x < base + 0.5 ? 0.84 : 0.16);
           player.facing = nearest.player.x >= player.x ? 1 : -1;
         }
       }
@@ -1345,7 +1834,7 @@ class GameEngine {
   }
 
   /**
-   * Builds a lobby_update packet matching CONTRACT.md (+ 3P & unlock state).
+   * Builds a lobby_update packet matching CONTRACT.md (+ 3P, Open-World & middle-player state).
    */
   getLobbyUpdate(takenSides) {
     return {
@@ -1357,6 +1846,10 @@ class GameEngine {
       },
       screenCount: this.screenCount,
       activeSides: this.activeSides,
+      sectorOrder: [...this.sectorOrder],
+      gameMode: this.gameMode,
+      middleMode: this.middleMode,
+      currentMiddleSide: this.currentMiddleSide,
       phase: this.phase,
       bezelGap: this.bezelGap,
       scores: { left: this.scores.left, center: this.scores.center, right: this.scores.right },
@@ -1396,6 +1889,7 @@ class GameEngine {
       wormhole: player.wormhole,
       homing: player.homing,
       slowed: player.slowed,
+      cloak: player.cloak,
       facing: player.facing,
       aimY: player.aimY,
       aimAngle: player.aimAngle,
@@ -1407,12 +1901,18 @@ class GameEngine {
       novaCooldown: player.novaCooldown,
       novaCooldownMax: player.novaCooldownMax,
       mineCooldown: player.mineCooldown,
-      mineCooldownMax: player.mineCooldownMax
+      mineCooldownMax: player.mineCooldownMax,
+      turretCooldown: player.turretCooldown,
+      turretCooldownMax: player.turretCooldownMax,
+      cloakCooldown: player.cloakCooldown,
+      cloakCooldownMax: player.cloakCooldownMax,
+      salvoCooldown: player.salvoCooldown,
+      salvoCooldownMax: player.salvoCooldownMax
     };
   }
 
   /**
-   * Builds a 60 Hz state packet matching CONTRACT.md (+ 3P, expansion & unlocks).
+   * Builds a 60 Hz state packet matching CONTRACT.md (+ 3P, Open-World & unlocks).
    */
   getState() {
     return {
@@ -1422,6 +1922,11 @@ class GameEngine {
       phase: this.phase,
       screenCount: this.screenCount,
       activeSides: this.activeSides,
+      sectorOrder: [...this.sectorOrder],
+      gameMode: this.gameMode,
+      middleMode: this.middleMode,
+      currentMiddleSide: this.currentMiddleSide,
+      expandTriggerSec: EXPAND_TRIGGER_SEC,
       bezelGap: this.bezelGap,
       worldWidth: this.worldWidth,
       worldHeight: this.worldHeight,
@@ -1473,7 +1978,9 @@ class GameEngine {
         x: ob.x,
         y: ob.y,
         radius: ob.radius,
-        angle: ob.angle
+        angle: ob.angle,
+        hp: ob.hp,
+        maxHp: ob.maxHp
       })),
       mines: this.mines.map((m) => ({
         id: m.id,
@@ -1482,6 +1989,21 @@ class GameEngine {
         y: m.y,
         radius: m.radius,
         armed: m.armTimer <= 0
+      })),
+      portals: this.portals.map((pt) => ({
+        id: pt.id,
+        targetId: pt.targetId,
+        x: pt.x,
+        y: pt.y,
+        radius: pt.radius
+      })),
+      turrets: this.turrets.map((t) => ({
+        id: t.id,
+        owner: t.owner,
+        x: t.x,
+        y: t.y,
+        angle: t.angle,
+        ttl: t.ttl
       }))
     };
   }
@@ -1490,6 +2012,8 @@ class GameEngine {
 module.exports = {
   GameEngine,
   ALL_SIDES,
+  GAME_MODES,
+  MIDDLE_MODES,
   UNLOCK_CATALOG,
   DEFAULT_BEZEL_GAP,
   MIN_BEZEL_GAP,
@@ -1498,5 +2022,7 @@ module.exports = {
   MAX_HP,
   LASER_SPEED,
   CALIBRATION_SPEED,
-  EXPAND_TRIGGER_SEC
+  EXPAND_TRIGGER_SEC,
+  OPEN_WORLD_WIDTH,
+  EXPANDED_HEIGHT
 };

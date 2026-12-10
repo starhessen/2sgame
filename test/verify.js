@@ -4,7 +4,7 @@ const assert = require('assert');
 const http = require('http');
 const { WebSocket } = require('ws');
 const { createServer, DEFAULT_PORT } = require('../server');
-const { GameEngine } = require('../game');
+const { GameEngine, UNLOCK_CATALOG } = require('../game');
 
 function httpGetJson(url) {
   return new Promise((resolve, reject) => {
@@ -242,11 +242,38 @@ async function run() {
     );
     assert.strictEqual(state3p.screenCount, 3);
     assert.ok(Math.abs(state3p.worldWidth - 3.24) < 1e-6);
+    assert.deepStrictEqual(state3p.sectorOrder, ['left', 'right', 'center']);
+    assert.strictEqual(state3p.currentMiddleSide, 'right');
     assert.strictEqual(state3p.players.center.alive, true);
     assert.strictEqual(state3p.unlocks.left.length, 0);
-    console.log('[PASS] 3-player mode (worldWidth=3.24) & start_match unlock reset');
+    console.log('[PASS] 3-player mode (worldWidth=3.24, default order PC1|PC2|PC3) & start_match unlock reset');
 
-    // 8. Test escalating open-space arena expansion after 20s survival
+    // 8. Test 14 slot upgrades, configurable middle-player order, open_world immediate start, & 15s expansion
+    assert.strictEqual(UNLOCK_CATALOG.length, 14, 'Expected 14 unlocks in catalog');
+
+    const simMid = new GameEngine();
+    simMid.setMiddleMode('left');
+    simMid.startMatch(true, { left: true, center: true, right: true });
+    assert.deepStrictEqual(simMid.sectorOrder, ['center', 'left', 'right']);
+    assert.strictEqual(simMid.currentMiddleSide, 'left');
+
+    simMid.setMiddleMode('rotate');
+    simMid.startMatch(true, { left: true, center: true, right: true });
+    assert.strictEqual(simMid.currentMiddleSide, 'right');
+    simMid.rematch({ left: true, center: true, right: true });
+    assert.strictEqual(simMid.currentMiddleSide, 'center');
+    simMid.rematch({ left: true, center: true, right: true });
+    assert.strictEqual(simMid.currentMiddleSide, 'left');
+
+    const simOw = new GameEngine();
+    simOw.setGameMode('open_world');
+    simOw.startMatch(true, { left: true, center: true, right: true });
+    assert.strictEqual(simOw.arenaExpanded, true);
+    assert.strictEqual(simOw.portals.length, 2);
+    assert.strictEqual(simOw.obstacles.length, 9);
+    assert.strictEqual(simOw.obstacles[0].hp, 3);
+    console.log('[PASS] 14 unlocks, middleMode order/rotation & immediate open_world mode');
+
     const sim = new GameEngine();
     sim.startMatch(true, { left: true, center: true, right: true });
     let sawExpandEvent = false;
@@ -258,13 +285,15 @@ async function run() {
     }
     assert.strictEqual(sawExpandEvent, true);
     assert.strictEqual(sim.arenaExpanded, true);
-    assert.ok(sim.worldHeight > 2.0, `Expected worldHeight > 2.0, got ${sim.worldHeight}`);
-    assert.ok(sim.worldWidth > 4.0, `Expected 3P expanded worldWidth > 4.0, got ${sim.worldWidth}`);
+    assert.ok(sim.worldHeight >= 2.4 - 1e-6, `Expected worldHeight >= 2.4, got ${sim.worldHeight}`);
+    assert.ok(sim.worldWidth >= 4.2 - 1e-6, `Expected expanded worldWidth >= 4.2, got ${sim.worldWidth}`);
     assert.ok(sim.obstacles.length > 0, 'Expected drifting asteroid obstacles');
-    console.log('[PASS] open-space arena expansion:', {
+    assert.strictEqual(sim.portals.length, 2, 'Expected 2 linked portals in expanded Open World');
+    console.log('[PASS] open-world auto-expansion:', {
       worldWidth: sim.worldWidth.toFixed(2),
       worldHeight: sim.worldHeight.toFixed(2),
-      obstacles: sim.obstacles.length
+      obstacles: sim.obstacles.length,
+      portals: sim.portals.length
     });
 
     console.log('ALL TESTS PASSED');

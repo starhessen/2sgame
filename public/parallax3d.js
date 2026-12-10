@@ -766,18 +766,27 @@ function createParallaxController() {
 
     let baseCamX;
     let baseCamY = 0;
+    const order = state && Array.isArray(state.sectorOrder)
+      ? state.sectorOrder
+      : screenCount === 3
+        ? ['left', 'center', 'right']
+        : ['left', 'right'];
+    const rawSideIdx = order.indexOf(side);
+    const sideIdx = rawSideIdx >= 0 ? rawSideIdx : (side === 'left' ? 0 : screenCount - 1);
+
     if (state && state.arenaExpanded) {
-      const wW = state.worldWidth || 3.6;
-      const wH = state.worldHeight || 2.2;
+      const wW = state.worldWidth || 4.2;
+      const wH = state.worldHeight || 2.4;
       const p = state.players && state.players[playerSide];
       const fx = p && p.alive ? p.x / wW - 0.5 : 0;
       const fy = p && p.alive ? p.y / wH - 0.5 : 0;
       baseCamX = fx * 42;
       baseCamY = -fy * 22;
     } else if (screenCount === 3) {
-      baseCamX = side === 'left' ? -22 - gap * 12 : side === 'center' ? 0 : 22 + gap * 12;
+      const slotOffsets = [-22 - gap * 12, 0, 22 + gap * 12];
+      baseCamX = slotOffsets[sideIdx] || 0;
     } else {
-      baseCamX = side === 'left' ? -15 - gap * 12 : 15 + gap * 12;
+      baseCamX = sideIdx === 0 ? -15 - gap * 12 : 15 + gap * 12;
     }
 
     let normX = 0;
@@ -788,12 +797,11 @@ function createParallaxController() {
 
     const localPlayer = state && state.players ? state.players[playerSide] : null;
     if (localPlayer && state.phase === 'playing') {
-      const sideIdx = side === 'left' ? 0 : side === 'center' && screenCount === 3 ? 1 : screenCount - 1;
       const localScreenX = state.arenaExpanded
-        ? (localPlayer.x / (state.worldWidth || 3.6))
+        ? (localPlayer.x / (state.worldWidth || 4.2))
         : localPlayer.x - sideIdx * (1.0 + gap);
       const localScreenY = state.arenaExpanded
-        ? (localPlayer.y / (state.worldHeight || 2.2))
+        ? (localPlayer.y / (state.worldHeight || 2.4))
         : localPlayer.y;
       normX = clamp(localScreenX - 0.5, -0.5, 0.5);
       normY = clamp(localScreenY - 0.5, -0.5, 0.5);

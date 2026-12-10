@@ -64,6 +64,8 @@
       this.damageEmitAcc = 0;
       this.lastCameraSide = null;
       this.camSwitchFlash = 0;
+      this.smoothCamX = null;
+      this.smoothCamY = null;
       this.lastCamera = { camX: 0, camY: 0, viewW: 1, viewH: 1 };
 
       this._buildShuttleSprites();
@@ -481,15 +483,15 @@
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
 
-    _computeCamera(state, cameraSide, localSide) {
+    _computeCamera(state, cameraSide, localSide, dt = 0.016) {
       const gap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
       const screenCount = state && state.screenCount === 3 ? 3 : 2;
       if (state && state.arenaExpanded) {
         const ep = clamp(state.expandProgress || 0, 0, 1);
         const viewW = 1.0 + 0.38 * ep;
         const viewH = 1.0 + 0.38 * ep;
-        const wW = state.worldWidth || 3.6;
-        const wH = state.worldHeight || 2.2;
+        const wW = state.worldWidth || 4.2;
+        const wH = state.worldHeight || 2.4;
         const me = state.players && state.players[localSide];
         let focusX = wW * 0.5;
         let focusY = wH * 0.5;
@@ -505,16 +507,28 @@
             }
           }
         }
-        const camX = clamp(focusX - viewW * 0.5, 0, Math.max(0, wW - viewW));
-        const camY = clamp(focusY - viewH * 0.5, 0, Math.max(0, wH - viewH));
-        return { camX, camY, viewW, viewH };
+        const targetCamX = clamp(focusX - viewW * 0.5, 0, Math.max(0, wW - viewW));
+        const targetCamY = clamp(focusY - viewH * 0.5, 0, Math.max(0, wH - viewH));
+        if (this.smoothCamX === null || this.smoothCamY === null) {
+          this.smoothCamX = targetCamX;
+          this.smoothCamY = targetCamY;
+        } else {
+          const alpha = 1 - Math.exp(-Math.min(Math.max(dt || 0.016, 0.001), 0.05) * 9);
+          this.smoothCamX += (targetCamX - this.smoothCamX) * alpha;
+          this.smoothCamY += (targetCamY - this.smoothCamY) * alpha;
+        }
+        return { camX: this.smoothCamX, camY: this.smoothCamY, viewW, viewH };
       }
 
-      const idx = cameraSide === 'left'
-        ? 0
-        : cameraSide === 'center' && screenCount === 3
-          ? 1
-          : screenCount - 1;
+      this.smoothCamX = null;
+      this.smoothCamY = null;
+      const order = state && Array.isArray(state.sectorOrder)
+        ? state.sectorOrder
+        : screenCount === 3
+          ? ['left', 'center', 'right']
+          : ['left', 'right'];
+      const rawIdx = order.indexOf(cameraSide);
+      const idx = rawIdx >= 0 ? rawIdx : (cameraSide === 'left' ? 0 : screenCount - 1);
       return {
         camX: idx * (1.0 + gap),
         camY: 0,
@@ -715,6 +729,8 @@
       this.shakeTime = 0;
       this.lastCameraSide = null;
       this.camSwitchFlash = 0;
+      this.smoothCamX = null;
+      this.smoothCamY = null;
       this.lastCamera = { camX: 0, camY: 0, viewW: 1, viewH: 1 };
     }
 
@@ -726,7 +742,7 @@
       const phase = state ? state.phase : 'lobby';
       const timeSec = nowMs * 0.001;
 
-      this.lastCamera = this._computeCamera(state, cameraSide, localSide);
+      this.lastCamera = this._computeCamera(state, cameraSide, localSide, dt);
 
       if (this.lastCameraSide && this.lastCameraSide !== cameraSide && phase === 'playing' && !(state && state.arenaExpanded)) {
         this.camSwitchFlash = 0.26;
@@ -760,9 +776,12 @@
 
       if (state) {
         if (state.arenaExpanded) {
+          this._drawOpenWorldGrid(ctx, state, cameraSide, bezelGap);
           this._drawArenaBounds(ctx, state, cameraSide, bezelGap);
+          this._drawPortals(ctx, state.portals || [], cameraSide, bezelGap, timeSec);
           this._drawObstacles(ctx, state.obstacles || [], cameraSide, bezelGap);
         }
+        this._drawTurrets(ctx, state.turrets || [], cameraSide, bezelGap, timeSec);
         this._drawMines(ctx, state.mines || [], cameraSide, bezelGap, timeSec);
         this._drawPowerups(ctx, state.powerups || [], cameraSide, bezelGap, timeSec);
         this._drawDashGhosts(ctx, cameraSide, bezelGap);
@@ -1163,6 +1182,9 @@
 
       ctx.save();
       ctx.translate(pos.x, pos.y);
+      if (player.cloak > 0) {
+        ctx.globalAlpha = playerSide === ownSide ? 0.42 : 0.09;
+      }
 
       // Subtle tactical aim line for own shuttle
       if (playerSide === ownSide) {
@@ -1608,7 +1630,7 @@
       for (const enemySide of activeList) {
         if (enemySide === ownSide) continue;
         const enemy = players[enemySide];
-        if (!enemy || !enemy.alive) continue;
+        if (!enemy || !enemy.alive || enemy.cloak > 0) continue;
 
         const enemyPos = this.worldToScreen(enemy.x, enemy.y, viewSide, bezelGap);
         if (
@@ -1744,6 +1766,126 @@
       }
     }
 
+    _drawOpenWorldGrid(ctx, state, viewSide, bezelGap) {
+      const wW = state.worldWidth || 4.2;
+      const wH = state.worldHeight || 2.4;
+      const cols = Math.ceil(wW);
+      const rows = Math.ceil(wH);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(240, 194, 48, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.font = '700 10px "Courier New", "Consolas", monospace';
+      ctx.fillStyle = 'rgba(240, 194, 48, 0.22)';
+      ctx.textAlign = 'left';
+
+      for (let c = 1; c < cols; c += 1) {
+        const p1 = this.worldToScreen(c, 0, viewSide, bezelGap);
+        const p2 = this.worldToScreen(c, wH, viewSide, bezelGap);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+      for (let r = 1; r < rows; r += 1) {
+        const p1 = this.worldToScreen(0, r, viewSide, bezelGap);
+        const p2 = this.worldToScreen(wW, r, viewSide, bezelGap);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+      const letters = ['A', 'B', 'C', 'D', 'E'];
+      for (let c = 0; c < cols; c += 1) {
+        for (let r = 0; r < rows; r += 1) {
+          const pt = this.worldToScreen(c + 0.05, r + 0.08, viewSide, bezelGap);
+          if (this.isScreenPointVisible(pt.x, pt.y, 40)) {
+            ctx.fillText(`${letters[c] || c}${r + 1}`, pt.x, pt.y);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawPortals(ctx, portals, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const pt of portals) {
+        const pos = this.worldToScreen(pt.x, pt.y, viewSide, bezelGap);
+        const r = Math.max(14, (pt.radius || 0.055) * unitScale);
+        if (!this.isScreenPointVisible(pos.x, pos.y, r + 30)) continue;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+
+        ctx.strokeStyle = COLORS.wormholeGlow;
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.02, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.rotate(timeSec * 2.4);
+        ctx.strokeStyle = COLORS.wormhole;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.rotate(-timeSec * 3.8);
+        ctx.strokeStyle = '#5cc8ff';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = 'rgba(217, 70, 239, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    _drawTurrets(ctx, turrets, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const t of turrets) {
+        const pos = this.worldToScreen(t.x, t.y, viewSide, bezelGap);
+        if (!this.isScreenPointVisible(pos.x, pos.y, 40)) continue;
+        const r = Math.max(8, 0.022 * unitScale);
+        const ownerColor = t.owner === 'right' ? COLORS.right : t.owner === 'center' ? COLORS.center : COLORS.left;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.fillStyle = '#141820';
+        ctx.strokeStyle = ownerColor;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.rotate(t.angle || 0);
+        ctx.strokeStyle = COLORS.gold || '#f0c230';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(r * 1.45, 0);
+        ctx.stroke();
+
+        const blink = 0.55 + 0.45 * Math.sin(timeSec * 10 + t.id);
+        ctx.fillStyle = ownerColor;
+        ctx.globalAlpha = blink;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     _drawArenaBounds(ctx, state, viewSide, bezelGap) {
       const tl = this.worldToScreen(0, 0, viewSide, bezelGap);
       const br = this.worldToScreen(state.worldWidth, state.worldHeight, viewSide, bezelGap);
@@ -1792,6 +1934,22 @@
         ctx.arc(-r * 0.28, -r * 0.18, r * 0.22, 0, Math.PI * 2);
         ctx.arc(r * 0.25, r * 0.26, r * 0.16, 0, Math.PI * 2);
         ctx.fill();
+
+        const hp = typeof ob.hp === 'number' ? ob.hp : 3;
+        const maxHp = typeof ob.maxHp === 'number' ? ob.maxHp : 3;
+        if (hp < maxHp) {
+          ctx.strokeStyle = hp <= 1 ? '#ff6b35' : '#dfd8c3';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.55, -r * 0.25);
+          ctx.lineTo(0, r * 0.05);
+          ctx.lineTo(r * 0.48, -r * 0.35);
+          if (hp <= 1) {
+            ctx.moveTo(0, r * 0.05);
+            ctx.lineTo(-r * 0.15, r * 0.62);
+          }
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }
@@ -1837,15 +1995,19 @@
 
     _drawExpansionAlert(ctx, state, timeSec) {
       const t = state.roundTime || 0;
+      const triggerSec = state.expandTriggerSec || 15;
       let text = '';
       let color = COLORS.amber;
-      if (!state.arenaExpanded && t >= 17 && t < 20) {
-        const rem = Math.ceil(20 - t);
-        text = `OPEN SPACE BREACH IN ${rem}s`;
+      if (state.gameMode !== 'classic' && !state.arenaExpanded && t >= triggerSec - 3 && t < triggerSec) {
+        const rem = Math.ceil(triggerSec - t);
+        text = `OPEN WORLD BREACH IN ${rem}s`;
         color = COLORS.left;
-      } else if (state.arenaExpanded && t < 23.5) {
-        text = 'OPEN SPACE AKTIV // FREIER FLUG & ASTEROIDEN';
-        color = COLORS.amber;
+      } else if (state.arenaExpanded) {
+        const startT = state.gameMode === 'open_world' ? 0 : triggerSec;
+        if (t >= startT && t < startT + 3.5) {
+          text = 'OPEN WORLD AKTIV // PORTALE & ZERSTÖRBARE ASTEROIDEN';
+          color = COLORS.amber;
+        }
       }
       if (!text) return;
 
@@ -1904,9 +2066,23 @@
         ctx.fillRect(mx + (pu.x / wW) * mapW - 1.5, my + (pu.y / wH) * mapH - 1.5, 3, 3);
       }
 
+      ctx.strokeStyle = COLORS.wormhole;
+      ctx.lineWidth = 1.4;
+      for (const pt of state.portals || []) {
+        ctx.beginPath();
+        ctx.arc(mx + (pt.x / wW) * mapW, my + (pt.y / wH) * mapH, 3.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      for (const tr of state.turrets || []) {
+        ctx.fillStyle = tr.owner === 'right' ? COLORS.right : tr.owner === 'center' ? COLORS.center : COLORS.left;
+        ctx.fillRect(mx + (tr.x / wW) * mapW - 1.2, my + (tr.y / wH) * mapH - 1.2, 2.4, 2.4);
+      }
+
       for (const s of state.activeSides || ['left', 'right']) {
         const p = state.players && state.players[s];
         if (!p || !p.alive) continue;
+        if (s !== localSide && p.cloak > 0) continue;
         ctx.fillStyle = s === 'right' ? COLORS.right : s === 'center' ? COLORS.center : COLORS.left;
         const px = mx + (p.x / wW) * mapW;
         const py = my + (p.y / wH) * mapH;
@@ -1951,7 +2127,7 @@
       ctx.lineTo(w - pad, h - pad - len);
       ctx.stroke();
 
-      const sectorLabel = cameraSide === 'right' ? 'PC 2 SEKTOR' : 'PC 1 SEKTOR';
+      const sectorLabel = cameraSide === 'right' ? 'PC 2 SEKTOR' : cameraSide === 'center' ? 'PC 3 SEKTOR' : 'PC 1 SEKTOR';
       const wormText = localPlayer && localPlayer.wormhole > 0
         ? ` · ${localPlayer.wormhole.toFixed(1)}s`
         : '';

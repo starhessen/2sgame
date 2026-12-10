@@ -129,30 +129,8 @@
               </svg>
             </div>
             <div class="bay-meta">
-              <span class="side-name">PC 1 · REBEL</span>
+              <span class="side-name">PC 1 · REBEL <span class="mid-tag hidden" id="mid-tag-left">MITTE</span></span>
               <span class="side-status" id="status-side-left">WÄHLEN</span>
-            </div>
-          </button>
-
-          <button id="btn-side-center" class="side-card side-center" type="button" data-side="center">
-            <div class="bay-frame">
-              <span class="corner tl"></span><span class="corner tr"></span>
-              <span class="corner bl"></span><span class="corner br"></span>
-              <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
-                <line x1="76" y1="12" x2="105" y2="12" class="svg-cannon" />
-                <line x1="76" y1="56" x2="105" y2="56" class="svg-cannon" />
-                <polygon points="44,24 78,10 88,16 56,28" class="svg-wing" />
-                <polygon points="44,44 78,58 88,52 56,40" class="svg-wing" />
-                <rect x="18" y="18" width="20" height="8" class="svg-pod" />
-                <rect x="18" y="42" width="20" height="8" class="svg-pod" />
-                <polygon points="104,34 74,23 30,23 24,34 30,45 74,45" class="svg-hull" />
-                <polygon points="86,34 70,29 58,29 58,39 70,39" class="svg-visor" />
-                <rect x="38" y="30" width="14" height="8" class="svg-accent" />
-              </svg>
-            </div>
-            <div class="bay-meta">
-              <span class="side-name">PC 3 · BOUNTY</span>
-              <span class="side-status" id="status-side-center">OPTIONAL</span>
             </div>
           </button>
 
@@ -173,24 +151,52 @@
               </svg>
             </div>
             <div class="bay-meta">
-              <span class="side-name">PC 2 · IMPERIAL</span>
+              <span class="side-name">PC 2 · IMPERIAL <span class="mid-tag hidden" id="mid-tag-right">MITTE</span></span>
               <span class="side-status" id="status-side-right">WÄHLEN</span>
+            </div>
+          </button>
+
+          <button id="btn-side-center" class="side-card side-center" type="button" data-side="center">
+            <div class="bay-frame">
+              <span class="corner tl"></span><span class="corner tr"></span>
+              <span class="corner bl"></span><span class="corner br"></span>
+              <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
+                <line x1="76" y1="12" x2="105" y2="12" class="svg-cannon" />
+                <line x1="76" y1="56" x2="105" y2="56" class="svg-cannon" />
+                <polygon points="44,24 78,10 88,16 56,28" class="svg-wing" />
+                <polygon points="44,44 78,58 88,52 56,40" class="svg-wing" />
+                <rect x="18" y="18" width="20" height="8" class="svg-pod" />
+                <rect x="18" y="42" width="20" height="8" class="svg-pod" />
+                <polygon points="104,34 74,23 30,23 24,34 30,45 74,45" class="svg-hull" />
+                <polygon points="86,34 70,29 58,29 58,39 70,39" class="svg-visor" />
+                <rect x="38" y="30" width="14" height="8" class="svg-accent" />
+              </svg>
+            </div>
+            <div class="bay-meta">
+              <span class="side-name">PC 3 · BOUNTY <span class="mid-tag hidden" id="mid-tag-center">MITTE</span></span>
+              <span class="side-status" id="status-side-center">OPTIONAL</span>
             </div>
           </button>
         </div>
 
-        <label class="bezel-row" for="bezel-slider">
-          <span class="bezel-label">MONITOR-GAP <strong id="bezel-value">0.06</strong></span>
-          <input
-            id="bezel-slider"
-            class="arcade-slider"
-            type="range"
-            min="0"
-            max="0.25"
-            step="0.01"
-            value="0.06"
-          >
-        </label>
+        <div class="config-row">
+          <label class="bezel-row" for="bezel-slider">
+            <span class="bezel-label">MONITOR-GAP <strong id="bezel-value">0.06</strong></span>
+            <input
+              id="bezel-slider"
+              class="arcade-slider"
+              type="range"
+              min="0"
+              max="0.25"
+              step="0.01"
+              value="0.06"
+            >
+          </label>
+          <div class="mode-strip">
+            <button id="btn-mode-toggle" class="arcade-link mode-btn" type="button">MODUS: AUTO 15s</button>
+            <button id="btn-middle-toggle" class="arcade-link mode-btn" type="button">MITTE: PC 2 IMP</button>
+          </div>
+        </div>
       </div>
 
       <!-- Classic Arcade Start Menu -->
@@ -208,7 +214,7 @@
 
     <!-- Bottom Single-Line Cabinet Legend -->
     <div class="cabinet-legend">
-      WASD: FLIEGEN &nbsp;·&nbsp; SPACE/LMB: LASER &nbsp;·&nbsp; SHIFT/RMB: SCHUB &nbsp;·&nbsp; E/F/G: UPGRADES &nbsp;·&nbsp; 20s+: OPEN SPACE
+      WASD: FLIEGEN &nbsp;·&nbsp; SPACE/LMB: LASER &nbsp;·&nbsp; SHIFT/RMB: SCHUB &nbsp;·&nbsp; E/F/G/R/C/X: TECHS &nbsp;·&nbsp; 15s+/OPEN WORLD
     </div>
   </main>
 

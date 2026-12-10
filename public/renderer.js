@@ -248,6 +248,10 @@
       this._drawParticles(ctx, side, bezelGap);
 
       ctx.restore();
+
+      if (state && phase === 'playing' && state.players) {
+        this._drawEnemyMarker(ctx, state.players, side, bezelGap, timeSec);
+      }
     }
 
     _updateEffects(dt, state) {
@@ -822,6 +826,176 @@
         ctx.fill();
         ctx.restore();
       }
+    }
+
+    _drawEnemyMarker(ctx, players, viewSide, bezelGap, timeSec) {
+      const enemySide = viewSide === 'left' ? 'right' : 'left';
+      const enemy = players[enemySide];
+      if (!enemy || !enemy.alive) return;
+
+      const color = enemySide === 'right' ? COLORS.right : COLORS.left;
+      const core = enemySide === 'right' ? COLORS.rightCore : COLORS.leftCore;
+      const rgbaBase = enemySide === 'right' ? '255, 42, 133' : '0, 240, 255';
+
+      const gap = Number.isFinite(bezelGap) ? bezelGap : 0.06;
+      const edgeX = viewSide === 'left' ? this.width : 0;
+      const inward = viewSide === 'left' ? -1 : 1;
+      const ey = clamp(enemy.y * this.height, 34, this.height - 34);
+
+      // 0 = right at the seam, 1 = at the far outer edge of opponent's screen
+      const depth = enemySide === 'right'
+        ? clamp((enemy.x - (1.0 + gap)) / 1.0, 0, 1)
+        : clamp((1.0 - enemy.x) / 1.0, 0, 1);
+
+      const pulse = 0.78 + 0.22 * Math.sin(timeSec * 6);
+
+      ctx.save();
+
+      // 1. Fading horizontal sightline from seam edge into own screen
+      const sightEndX = edgeX + inward * 140;
+      const sightGrad = ctx.createLinearGradient(edgeX, ey, sightEndX, ey);
+      sightGrad.addColorStop(0, `rgba(${rgbaBase}, 0.36)`);
+      sightGrad.addColorStop(1, `rgba(${rgbaBase}, 0)`);
+      ctx.save();
+      ctx.strokeStyle = sightGrad;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(edgeX, ey);
+      ctx.lineTo(sightEndX, ey);
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Glowing vertical seam bar along inner monitor border
+      const barX = edgeX + inward * 3;
+      const barHalfH = enemy.dashActive ? 38 : 32;
+      ctx.save();
+      ctx.strokeStyle = enemy.dashActive ? COLORS.white : color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = enemy.dashActive ? 26 : 18;
+      ctx.globalAlpha = enemy.dashActive ? 1 : pulse;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(barX, ey - barHalfH);
+      ctx.lineTo(barX, ey + barHalfH);
+      ctx.stroke();
+      ctx.restore();
+
+      // 3. Outward-pointing neon chevron/arrow toward opponent screen
+      const arrowX = edgeX + inward * 20;
+      const outDir = -inward; // points toward opponent's screen
+      const arrowSize = 11;
+
+      if (enemy.shield > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.shield;
+        ctx.shadowColor = COLORS.shield;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(arrowX, ey, arrowSize + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(arrowX, ey);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = 'rgba(8, 12, 24, 0.92)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(outDir * arrowSize, 0);
+      ctx.lineTo(-outDir * arrowSize * 0.75, -arrowSize * 0.85);
+      ctx.lineTo(-outDir * arrowSize * 0.35, 0);
+      ctx.lineTo(-outDir * arrowSize * 0.75, arrowSize * 0.85);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright inner core triangle
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.moveTo(outDir * arrowSize * 0.55, 0);
+      ctx.lineTo(-outDir * arrowSize * 0.3, -arrowSize * 0.32);
+      ctx.lineTo(-outDir * arrowSize * 0.3, arrowSize * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 4. Compact radar pill badge (depth track + HP pips)
+      const pillW = 56;
+      const pillH = 28;
+      const pillCx = edgeX + inward * 62;
+      const pillLeft = pillCx - pillW / 2;
+      const pillTop = ey - pillH / 2;
+      const radius = 8;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 12, 26, 0.86)';
+      ctx.strokeStyle = `rgba(${rgbaBase}, 0.55)`;
+      ctx.lineWidth = 1.4;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.roundRect(pillLeft, pillTop, pillW, pillH, radius);
+      ctx.fill();
+      ctx.stroke();
+
+      // Top row: mini horizontal depth track (edge closer to seam = depth 0)
+      const trackW = 36;
+      const trackY = ey - 5;
+      const seamEndX = pillCx - inward * (trackW / 2);
+      const farEndX = pillCx + inward * (trackW / 2);
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(180, 210, 255, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(seamEndX, trackY);
+      ctx.lineTo(farEndX, trackY);
+      ctx.stroke();
+
+      const dotX = seamEndX + (farEndX - seamEndX) * depth;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(dotX, trackY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bottom row: compact enemy HP pips
+      const maxHp = Math.max(1, enemy.maxHp || 5);
+      const hp = clamp(enemy.hp ?? maxHp, 0, maxHp);
+      const pipSpacing = 8;
+      const pipsStartX = pillCx - ((maxHp - 1) * pipSpacing) / 2;
+      const pipY = ey + 6;
+
+      for (let i = 0; i < maxHp; i += 1) {
+        const px = pipsStartX + i * pipSpacing;
+        const filled = i < hp;
+        ctx.beginPath();
+        ctx.arc(px, pipY, 2.3, 0, Math.PI * 2);
+        if (filled) {
+          ctx.fillStyle = color;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 6;
+          ctx.fill();
+        } else {
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = `rgba(${rgbaBase}, 0.35)`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+      ctx.restore();
     }
   }
 

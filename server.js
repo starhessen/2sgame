@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { performance } = require('perf_hooks');
 const express = require('express');
 const { WebSocketServer, WebSocket } = require('ws');
 const { GameEngine } = require('./game');
@@ -49,12 +50,16 @@ function getLanIp() {
 function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
   const app = express();
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ server, perMessageDeflate: false });
   const game = new GameEngine();
 
   const clientsBySide = { left: null, right: null };
-  let tickTimer = null;
-  let lastTickTime = Date.now();
+  let serverRunning = false;
+  let loopActive = false;
+  let timeoutId = null;
+  let immediateId = null;
+  let nextTickAt = 0;
+  let lastTickAt = 0;
 
   function getTakenSides() {
     return {
@@ -116,6 +121,9 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
   });
 
   wss.on('connection', (ws) => {
+    if (ws._socket && typeof ws._socket.setNoDelay === 'function') {
+      ws._socket.setNoDelay(true);
+    }
     ws.side = null;
     sendJson(ws, game.getLobbyUpdate(getTakenSides()));
     if (game.phase !== 'lobby') {
@@ -173,18 +181,21 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
           game.startCalibration();
           broadcastLobbyUpdate();
           broadcastState();
+          startTickLoop();
           break;
         }
         case 'start_match': {
           game.startMatch(true);
           broadcastLobbyUpdate();
           broadcastState();
+          startTickLoop();
           break;
         }
         case 'rematch': {
           game.rematch();
           broadcastLobbyUpdate();
           broadcastState();
+          startTickLoop();
           break;
         }
         default:
@@ -201,10 +212,48 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
     });
   });
 
-  function stepLoop() {
-    const now = Date.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTickTime) / 1000));
-    lastTickTime = now;
+  function clearLoopTimers() {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    if (immediateId !== null) {
+      clearImmediate(immediateId);
+      immediateId = null;
+    }
+    loopActive = false;
+  }
+
+  function scheduleNext() {
+    if (!serverRunning || !loopActive) return;
+    if (game.phase !== 'calibration' && game.phase !== 'playing') {
+      clearLoopTimers();
+      return;
+    }
+
+    const remaining = nextTickAt - performance.now();
+    if (remaining <= 0) {
+      immediateId = setImmediate(runTick);
+    } else if (remaining > 4) {
+      const delay = Math.min(8, Math.max(1, Math.floor(remaining - 3)));
+      timeoutId = setTimeout(scheduleNext, delay);
+    } else {
+      immediateId = setImmediate(scheduleNext);
+    }
+  }
+
+  function runTick() {
+    immediateId = null;
+    if (!serverRunning || !loopActive) return;
+
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTickAt) / 1000));
+    lastTickAt = now;
+
+    nextTickAt += TICK_MS;
+    if (now - nextTickAt > TICK_MS * 4) {
+      nextTickAt = now + TICK_MS;
+    }
 
     if (game.phase === 'calibration' || game.phase === 'playing') {
       const { events, lobbyChanged } = game.step(dt);
@@ -216,15 +265,31 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
       }
       broadcastState();
     }
+
+    if (game.phase === 'calibration' || game.phase === 'playing') {
+      scheduleNext();
+    } else {
+      clearLoopTimers();
+    }
+  }
+
+  function startTickLoop() {
+    if (!serverRunning || loopActive) return;
+    if (game.phase !== 'calibration' && game.phase !== 'playing') return;
+    loopActive = true;
+    const now = performance.now();
+    lastTickAt = now;
+    nextTickAt = now + TICK_MS;
+    scheduleNext();
   }
 
   function start() {
     return new Promise((resolve, reject) => {
-      lastTickTime = Date.now();
       server.once('error', reject);
       server.listen(port, host, () => {
         server.removeListener('error', reject);
-        tickTimer = setInterval(stepLoop, TICK_MS);
+        serverRunning = true;
+        startTickLoop();
         const addr = server.address();
         resolve({
           port: addr && typeof addr === 'object' ? addr.port : port,
@@ -237,10 +302,8 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
 
   function close() {
     return new Promise((resolve) => {
-      if (tickTimer) {
-        clearInterval(tickTimer);
-        tickTimer = null;
-      }
+      serverRunning = false;
+      clearLoopTimers();
       for (const client of wss.clients) {
         client.terminate();
       }

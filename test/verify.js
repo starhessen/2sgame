@@ -142,6 +142,19 @@ async function run() {
     assert.strictEqual(crossedState.worldWidth, 2.12);
     console.log('[PASS] calibration laser crossed bezel gap to x > 1.12');
 
+    // 4b. Verify stable ~60 Hz server tick rate over 1 second
+    c1.clearMessages();
+    const measureStart = performance.now();
+    await new Promise((res) => setTimeout(res, 1000));
+    const measureElapsed = (performance.now() - measureStart) / 1000;
+    const calibStates = c1.messages.filter((m) => m.type === 'state' && m.phase === 'calibration');
+    const measuredHz = calibStates.length / measureElapsed;
+    assert.ok(
+      measuredHz >= 56 && measuredHz <= 64,
+      `Expected ~60 Hz tick rate (56-64 Hz), got ${measuredHz.toFixed(1)} Hz`
+    );
+    console.log(`[PASS] server tick rate: ${measuredHz.toFixed(1)} Hz`);
+
     // 5. Test match start, dash, shoot, hit, round_win, round_over
     c1.clearMessages();
     c2.clearMessages();

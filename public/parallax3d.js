@@ -59,10 +59,8 @@ function buildRingedPlanet() {
   group.position.set(16, 13, -135);
 
   const planetGeo = new THREE.IcosahedronGeometry(14.5, 2);
-  const planetMat = new THREE.MeshStandardMaterial({
+  const planetMat = new THREE.MeshLambertMaterial({
     color: 0xa6623a,
-    roughness: 0.92,
-    metalness: 0.06,
     flatShading: true
   });
   const planet = new THREE.Mesh(planetGeo, planetMat);
@@ -92,10 +90,8 @@ function buildRingedPlanet() {
   group.add(innerRing);
 
   const moonGeo = new THREE.IcosahedronGeometry(2.6, 1);
-  const moonMat = new THREE.MeshStandardMaterial({
+  const moonMat = new THREE.MeshLambertMaterial({
     color: 0x868a91,
-    roughness: 0.95,
-    metalness: 0.05,
     flatShading: true
   });
   const moon = new THREE.Mesh(moonGeo, moonMat);
@@ -107,16 +103,12 @@ function buildRingedPlanet() {
 
 function buildRebelBlockadeRunner() {
   const ship = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({
+  const hullMat = new THREE.MeshLambertMaterial({
     color: 0x9aa0a6,
-    roughness: 0.85,
-    metalness: 0.18,
     flatShading: true
   });
-  const stripeMat = new THREE.MeshStandardMaterial({
+  const stripeMat = new THREE.MeshLambertMaterial({
     color: 0x8f3424,
-    roughness: 0.82,
-    metalness: 0.15,
     flatShading: true
   });
 
@@ -156,16 +148,12 @@ function buildRebelBlockadeRunner() {
 
 function buildImperialStarDestroyer() {
   const ship = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({
+  const hullMat = new THREE.MeshLambertMaterial({
     color: 0x7e8792,
-    roughness: 0.84,
-    metalness: 0.24,
     flatShading: true
   });
-  const darkMat = new THREE.MeshStandardMaterial({
+  const darkMat = new THREE.MeshLambertMaterial({
     color: 0x3b424c,
-    roughness: 0.9,
-    metalness: 0.2,
     flatShading: true
   });
 
@@ -206,16 +194,12 @@ function buildImperialStarDestroyer() {
 
 function buildAsteroids(rand, count) {
   const asteroids = [];
-  const baseMat = new THREE.MeshStandardMaterial({
+  const baseMat = new THREE.MeshLambertMaterial({
     color: 0x6c655c,
-    roughness: 0.96,
-    metalness: 0.06,
     flatShading: true
   });
-  const altMat = new THREE.MeshStandardMaterial({
+  const altMat = new THREE.MeshLambertMaterial({
     color: 0x565960,
-    roughness: 0.94,
-    metalness: 0.08,
     flatShading: true
   });
 
@@ -264,11 +248,11 @@ function createParallaxController() {
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.85));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.setClearColor(0x06070a, 1);
 
@@ -301,10 +285,10 @@ function createParallaxController() {
   rimLight.position.set(-45, -20, -10);
   scene.add(rimLight);
 
-  // 3 parallax star layers across full dual-screen vista
-  const farStars = createStarLayer(rand, 950, 280, 140, -185, -115, 0.72, 0xf4ecd8);
-  const midStars = createStarLayer(rand, 520, 220, 110, -95, -45, 0.62, 0xe8be78);
-  const nearDust = createStarLayer(rand, 220, 150, 75, -22, -7, 0.38, 0x9db8d4);
+  // 3 parallax star layers across full dual-screen vista (optimized counts)
+  const farStars = createStarLayer(rand, 480, 280, 140, -185, -115, 0.85, 0xf4ecd8);
+  const midStars = createStarLayer(rand, 260, 220, 110, -95, -45, 0.72, 0xe8be78);
+  const nearDust = createStarLayer(rand, 100, 150, 75, -22, -7, 0.45, 0x9db8d4);
   scene.add(farStars, midStars, nearDust);
 
   const { group: planetGroup, planet, moon } = buildRingedPlanet();
@@ -314,7 +298,7 @@ function createParallaxController() {
   const imperialShip = buildImperialStarDestroyer();
   scene.add(rebelShip, imperialShip);
 
-  const asteroids = buildAsteroids(rand, 28);
+  const asteroids = buildAsteroids(rand, 16);
   for (const a of asteroids) {
     scene.add(a.mesh);
   }
@@ -329,11 +313,14 @@ function createParallaxController() {
   let recoilAmount = 0;
   let externalDriveActive = false;
   let lastIdleAt = performance.now();
+  let lastRenderAt = 0;
+  let accumDt = 0;
+  const RENDER_INTERVAL_MS = 32; // ~30 FPS for distant 3D space backdrop
 
   function resize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.85));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -422,7 +409,13 @@ function createParallaxController() {
 
   function update(state, dt, viewSide, nowMs) {
     externalDriveActive = true;
-    stepScene(state, clamp(dt || 0.016, 0.001, 0.05), viewSide, nowMs || performance.now());
+    const now = nowMs || performance.now();
+    accumDt += clamp(dt || 0.016, 0.001, 0.05);
+    if (now - lastRenderAt < RENDER_INTERVAL_MS) return;
+    lastRenderAt = now;
+    const stepDt = clamp(accumDt, 0.001, 0.08);
+    accumDt = 0;
+    stepScene(state, stepDt, viewSide, now);
   }
 
   function idleLoop(nowMs) {

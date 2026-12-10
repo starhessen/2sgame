@@ -46,7 +46,7 @@
       this.ctx = canvas.getContext('2d', { desynchronized: true }) || canvas.getContext('2d');
       this.width = window.innerWidth;
       this.height = window.innerHeight;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
 
       this.particles = [];
       this.shockwaves = [];
@@ -61,7 +61,7 @@
     }
 
     resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.canvas.width = Math.floor(this.width * this.dpr);
@@ -540,11 +540,16 @@
       const flameLen = (player.dashActive ? 1.4 : 0.45 + Math.min(0.55, speedMag)) * size;
       const flicker = 0.84 + 0.28 * Math.sin(timeSec * 46);
 
-      // Twin sublight engine plumes
+      // Twin sublight engine plumes (layered glow, zero shadowBlur)
       for (const ey of [-size * 0.24, size * 0.24]) {
-        ctx.save();
-        ctx.shadowColor = '#ff8c1a';
-        ctx.shadowBlur = player.dashActive ? 18 : 11;
+        ctx.fillStyle = 'rgba(255, 140, 26, 0.32)';
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.94, ey - size * 0.2);
+        ctx.lineTo(-size * 0.94 - flameLen * 1.2 * flicker, ey);
+        ctx.lineTo(-size * 0.94, ey + size * 0.2);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.fillStyle = player.dashActive ? '#ffffff' : '#ff9a2e';
         ctx.beginPath();
         ctx.moveTo(-size * 0.96, ey - size * 0.12);
@@ -560,7 +565,6 @@
         ctx.lineTo(-size * 0.96, ey + size * 0.05);
         ctx.closePath();
         ctx.fill();
-        ctx.restore();
       }
 
       // Swept S-foil stabilizer wings + forward laser cannons
@@ -661,10 +665,15 @@
       const flameLen = (player.dashActive ? 1.35 : 0.4 + Math.min(0.5, speedMag)) * size;
       const flicker = 0.85 + 0.25 * Math.sin(timeSec * 42);
 
-      // Wide pale-blue rear ion engine glow
-      ctx.save();
-      ctx.shadowColor = '#5cc8ff';
-      ctx.shadowBlur = player.dashActive ? 20 : 12;
+      // Wide pale-blue rear ion engine glow (layered, zero shadowBlur)
+      ctx.fillStyle = 'rgba(92, 200, 255, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.96, -size * 0.38);
+      ctx.lineTo(-size * 0.96 - flameLen * 1.2 * flicker, 0);
+      ctx.lineTo(-size * 0.96, size * 0.38);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.fillStyle = player.dashActive ? '#ffffff' : '#6bc8ff';
       ctx.beginPath();
       ctx.moveTo(-size * 0.98, -size * 0.28);
@@ -675,7 +684,6 @@
 
       ctx.fillStyle = '#e8f8ff';
       ctx.fillRect(-size * 1.03, -size * 0.22, size * 0.1, size * 0.44);
-      ctx.restore();
 
       // Swept-back Lambda stabilizer wings
       for (const sign of [-1, 1]) {
@@ -868,16 +876,11 @@
         ctx.restore();
       }
 
-      // Deflector Shield Aura
+      // Deflector Shield Aura (layered glow, zero shadowBlur)
       if (player.shield > 0) {
         const pulse = 1 + 0.05 * Math.sin(timeSec * 8);
         const shieldR = size * 1.65 * pulse;
         ctx.save();
-        ctx.shadowColor = COLORS.shield;
-        ctx.shadowBlur = 16;
-        ctx.strokeStyle = 'rgba(92, 200, 255, 0.9)';
-        ctx.fillStyle = 'rgba(92, 200, 255, 0.11)';
-        ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let i = 0; i < 6; i += 1) {
           const a = (i / 6) * Math.PI * 2 + timeSec * 0.85;
@@ -887,7 +890,13 @@
           else ctx.lineTo(hx, hy);
         }
         ctx.closePath();
+        ctx.fillStyle = 'rgba(92, 200, 255, 0.11)';
         ctx.fill();
+        ctx.strokeStyle = 'rgba(92, 200, 255, 0.28)';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(92, 200, 255, 0.92)';
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       }
@@ -1006,8 +1015,16 @@
           ctx.arc(0, 0, rad * 0.45, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.shadowColor = color;
-          ctx.shadowBlur = isMega ? 24 : 18;
+          // Layered rotoscoped blaster bolt (zero shadowBlur)
+          ctx.globalAlpha = 0.28;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = rad * (isMega ? 3.2 : 2.5);
+          ctx.beginPath();
+          ctx.moveTo(-boltLen * 1.05, 0);
+          ctx.lineTo(rad * 0.5, 0);
+          ctx.stroke();
+
+          ctx.globalAlpha = 1;
           ctx.strokeStyle = color;
           ctx.lineWidth = rad * (isMega ? 1.8 : 1.35);
           ctx.beginPath();
@@ -1015,7 +1032,6 @@
           ctx.lineTo(rad * 0.4, 0);
           ctx.stroke();
 
-          ctx.shadowBlur = 0;
           ctx.strokeStyle = COLORS.white;
           ctx.lineWidth = rad * (isMega ? 0.8 : 0.58);
           ctx.beginPath();
@@ -1054,12 +1070,10 @@
         ctx.save();
         ctx.translate(pos.x, pos.y + bob);
 
-        // Industrial octagonal supply canister
+        // Industrial octagonal supply canister (zero shadowBlur)
         const cut = r * 0.42;
         ctx.fillStyle = 'rgba(17, 20, 25, 0.94)';
         ctx.strokeStyle = color;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 12 * pulse;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(-r + cut, -r);
@@ -1072,10 +1086,14 @@
         ctx.lineTo(-r, -r + cut);
         ctx.closePath();
         ctx.fill();
+        ctx.globalAlpha = 0.25 * pulse;
+        ctx.lineWidth = 6;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 2;
         ctx.stroke();
 
         // Stenciled tactical code
-        ctx.shadowBlur = 0;
         ctx.fillStyle = color;
         ctx.font = `700 ${Math.max(9, Math.round(r * 0.56))}px "Cascadia Mono", "Consolas", monospace`;
         ctx.textAlign = 'center';
@@ -1099,8 +1117,6 @@
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = sw.color;
-        ctx.shadowColor = sw.color;
-        ctx.shadowBlur = 12;
         ctx.lineWidth = Math.max(1, 3 * (1 - t));
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
@@ -1167,18 +1183,19 @@
       ctx.stroke();
       ctx.restore();
 
-      // 2. Sharp vertical seam lock bar along inner monitor border
+      // 2. Sharp vertical seam lock bar along inner monitor border (zero shadowBlur)
       const barX = edgeX + inward * 3;
       const barHalfH = enemy.dashActive ? 36 : 28;
       ctx.save();
       ctx.strokeStyle = enemy.dashActive ? COLORS.white : color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = enemy.dashActive ? 22 : 14;
-      ctx.globalAlpha = enemy.dashActive ? 1 : pulse;
-      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.25;
+      ctx.lineWidth = 10;
       ctx.beginPath();
       ctx.moveTo(barX, ey - barHalfH);
       ctx.lineTo(barX, ey + barHalfH);
+      ctx.stroke();
+      ctx.globalAlpha = enemy.dashActive ? 1 : pulse;
+      ctx.lineWidth = 4;
       ctx.stroke();
       ctx.restore();
 
@@ -1190,8 +1207,6 @@
       if (enemy.shield > 0) {
         ctx.save();
         ctx.strokeStyle = COLORS.shield;
-        ctx.shadowColor = COLORS.shield;
-        ctx.shadowBlur = 12;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(arrowX, ey, arrowSize + 6, 0, Math.PI * 2);
@@ -1201,8 +1216,6 @@
 
       ctx.save();
       ctx.translate(arrowX, ey);
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 12;
       ctx.fillStyle = '#0d1015';
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
@@ -1215,7 +1228,6 @@
       ctx.fill();
       ctx.stroke();
 
-      ctx.shadowBlur = 0;
       ctx.fillStyle = core;
       ctx.beginPath();
       ctx.moveTo(outDir * arrowSize * 0.55, 0);

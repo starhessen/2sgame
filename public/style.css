@@ -198,6 +198,10 @@ body {
 .pu-shield { color: var(--cyan); }
 .pu-rapid { color: var(--amber); }
 .pu-triple { color: var(--violet); }
+.pu-mega { color: #ff5e00; }
+.pu-wormhole { color: #d946ef; }
+.pu-homing { color: #b8ff00; }
+.pu-emp { color: #38bdf8; }
 
 .hud-center {
   flex-direction: column;

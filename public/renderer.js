@@ -17,6 +17,15 @@
     rapid: '#ffd13b',
     triple: '#b666ff',
     heal: '#39ff9c',
+    megalaser: '#ff5e00',
+    megalaserGlow: 'rgba(255, 94, 0, 0.34)',
+    megalaserCore: '#fff4d6',
+    wormhole: '#d946ef',
+    wormholeGlow: 'rgba(217, 70, 239, 0.32)',
+    homing: '#b8ff00',
+    homingGlow: 'rgba(184, 255, 0, 0.3)',
+    homingCore: '#f4ffd1',
+    emp: '#38bdf8',
     white: '#ffffff'
   };
 
@@ -187,8 +196,13 @@
       switch (ev.event) {
         case 'shoot': {
           if (onThisScreen) {
-            const color = ev.side === 'right' ? COLORS.right : COLORS.left;
-            this._spawnParticles(wx, wy, 5, color, 0.25, 0.15, 2.2);
+            const isMega = ev.kind === 'megalaser';
+            const color = isMega ? COLORS.megalaser : ev.side === 'right' ? COLORS.right : COLORS.left;
+            this._spawnParticles(wx, wy, isMega ? 16 : 5, color, isMega ? 0.52 : 0.25, isMega ? 0.28 : 0.15, isMega ? 3.8 : 2.2);
+            if (isMega) {
+              this._spawnShockwave(wx, wy, COLORS.megalaser, 0.08, 0.2);
+              this.triggerShake(7, 0.14);
+            }
           }
           break;
         }
@@ -205,16 +219,17 @@
           break;
         }
         case 'hit': {
-          const hitColor = ev.side === 'right' ? COLORS.right : COLORS.left;
+          const isMega = ev.kind === 'megalaser';
+          const hitColor = isMega ? COLORS.megalaser : ev.side === 'right' ? COLORS.right : COLORS.left;
           if (onThisScreen) {
-            this._spawnParticles(wx, wy, 20, hitColor, 0.65, 0.38, 3.4);
-            this._spawnParticles(wx, wy, 8, COLORS.white, 0.48, 0.24, 2.2);
-            this._spawnShockwave(wx, wy, hitColor, 0.11, 0.28);
+            this._spawnParticles(wx, wy, isMega ? 34 : 20, hitColor, isMega ? 0.85 : 0.65, isMega ? 0.48 : 0.38, isMega ? 4.4 : 3.4);
+            this._spawnParticles(wx, wy, isMega ? 14 : 8, COLORS.white, 0.55, 0.26, 2.5);
+            this._spawnShockwave(wx, wy, hitColor, isMega ? 0.18 : 0.11, isMega ? 0.36 : 0.28);
           }
           if (onThisScreen || ev.side === viewSide) {
-            this.triggerShake(12, 0.2);
+            this.triggerShake(isMega ? 18 : 12, isMega ? 0.28 : 0.2);
           } else {
-            this.triggerShake(4, 0.12);
+            this.triggerShake(isMega ? 7 : 4, 0.14);
           }
           break;
         }
@@ -227,7 +242,20 @@
           break;
         }
         case 'powerup': {
-          if (onThisScreen) {
+          const isWormhole = ev.kind === 'wormhole' || ev.kind === 'wormhole_exit' || ev.kind === 'wormhole_return';
+          const isEmp = ev.kind === 'emp';
+          if (isEmp) {
+            this._spawnShockwave(wx, wy, COLORS.emp, 0.45, 0.45);
+            this._spawnParticles(wx, wy, 26, COLORS.emp, 0.72, 0.42, 3.2);
+            this.triggerShake(8, 0.18);
+          } else if (isWormhole) {
+            if (onThisScreen) {
+              this._spawnShockwave(wx, wy, COLORS.wormhole, 0.18, 0.38);
+              this._spawnShockwave(wx, wy, COLORS.left, 0.11, 0.28);
+              this._spawnParticles(wx, wy, 24, COLORS.wormhole, 0.56, 0.42, 3.2);
+              this.triggerShake(7, 0.16);
+            }
+          } else if (onThisScreen) {
             const color = COLORS[ev.kind] || COLORS.heal;
             this._spawnParticles(wx, wy, 16, color, 0.48, 0.34, 2.8);
             this._spawnShockwave(wx, wy, color, 0.1, 0.3);
@@ -493,7 +521,10 @@
         const dy = clamp(player.aimY - player.y, -0.5, 0.5);
         aimOffset = clamp(dy * 1.4, -MAX_AIM_ANGLE, MAX_AIM_ANGLE);
       }
-      return playerSide === 'left' ? aimOffset : Math.PI - aimOffset;
+      const facingRight = player && typeof player.facing === 'number'
+        ? player.facing >= 0
+        : playerSide === 'left';
+      return facingRight ? aimOffset : Math.PI - aimOffset;
     }
 
     _drawDashGhosts(ctx, viewSide, bezelGap) {
@@ -582,6 +613,60 @@
         ctx.rotate(-timeSec * 2.5);
         ctx.beginPath();
         ctx.arc(0, 0, size * 1.72, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.megaLaser > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.megalaser;
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([12, 5]);
+        ctx.rotate(timeSec * 4.5);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.85, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.homing > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.homing;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 6]);
+        ctx.rotate(-timeSec * 3.8);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.58, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.wormhole > 0) {
+        // Spinning purple vortex + remaining duration arc around invading ship
+        const ratio = clamp(player.wormhole / 4.5, 0, 1);
+        ctx.save();
+        ctx.strokeStyle = COLORS.wormholeGlow;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 2.05, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = COLORS.wormhole;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 2.05, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.slowed > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.emp;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([4, 4]);
+        ctx.rotate(timeSec * 1.4);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.38, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -679,21 +764,35 @@
         if (!anyVisible) continue;
 
         const isCalib = proj.kind === 'calibration' || proj.owner === 'calibration';
+        const isMega = proj.kind === 'mega';
+        const isHoming = proj.kind === 'homing';
         const color = isCalib
           ? COLORS.calibration
-          : proj.owner === 'right'
-            ? COLORS.right
-            : COLORS.left;
+          : isMega
+            ? COLORS.megalaser
+            : isHoming
+              ? COLORS.homing
+              : proj.owner === 'right'
+                ? COLORS.right
+                : COLORS.left;
         const glow = isCalib
           ? COLORS.calibrationGlow
-          : proj.owner === 'right'
-            ? COLORS.rightGlow
-            : COLORS.leftGlow;
+          : isMega
+            ? COLORS.megalaserGlow
+            : isHoming
+              ? COLORS.homingGlow
+              : proj.owner === 'right'
+                ? COLORS.rightGlow
+                : COLORS.leftGlow;
         const core = isCalib
           ? COLORS.calibrationCore
-          : proj.owner === 'right'
-            ? COLORS.rightCore
-            : COLORS.leftCore;
+          : isMega
+            ? COLORS.megalaserCore
+            : isHoming
+              ? COLORS.homingCore
+              : proj.owner === 'right'
+                ? COLORS.rightCore
+                : COLORS.leftCore;
         const rad = Math.max(4, proj.radius * unitScale);
 
         // Single-path layered glow trail (3 fast strokes instead of 28 shadowBlur passes!)
@@ -706,35 +805,55 @@
 
           // Wide soft neon glow
           ctx.strokeStyle = glow;
-          ctx.lineWidth = rad * 2.8;
+          ctx.lineWidth = rad * (isMega ? 3.2 : 2.8);
           ctx.stroke();
 
           // Crisp colored beam
           ctx.strokeStyle = color;
-          ctx.lineWidth = rad * 1.25;
+          ctx.lineWidth = rad * (isMega ? 1.7 : 1.25);
           ctx.stroke();
 
           // Hot core
           ctx.strokeStyle = core;
-          ctx.lineWidth = Math.max(1.5, rad * 0.45);
+          ctx.lineWidth = Math.max(1.5, rad * (isMega ? 0.72 : 0.45));
           ctx.stroke();
         }
 
         // Laser head (layered circles, zero shadowBlur)
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(head.x, head.y, rad * 1.9, 0, Math.PI * 2);
+        ctx.arc(head.x, head.y, rad * (isMega ? 2.1 : 1.9), 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(head.x, head.y, rad * 0.95, 0, Math.PI * 2);
-        ctx.fill();
+        if (isHoming) {
+          // Diamond warhead for homing laser
+          ctx.save();
+          ctx.translate(head.x, head.y);
+          ctx.rotate(Math.atan2(proj.vy || 0, proj.vx || 1));
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(rad * 1.4, 0);
+          ctx.lineTo(0, -rad * 0.9);
+          ctx.lineTo(-rad * 1.1, 0);
+          ctx.lineTo(0, rad * 0.9);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = COLORS.white;
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, rad * 0.95, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.fillStyle = COLORS.white;
-        ctx.beginPath();
-        ctx.arc(head.x, head.y, rad * 0.48, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.fillStyle = COLORS.white;
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, rad * (isMega ? 0.6 : 0.48), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.restore();
@@ -814,6 +933,54 @@
           ctx.moveTo(0, -s * 0.72);
           ctx.lineTo(0, s * 0.72);
           ctx.stroke();
+        } else if (pu.kind === 'megalaser') {
+          // Thick horizontal super-beam icon
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.moveTo(-s * 0.85, 0);
+          ctx.lineTo(s * 0.85, 0);
+          ctx.stroke();
+          ctx.strokeStyle = COLORS.white;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(-s * 0.75, 0);
+          ctx.lineTo(s * 0.75, 0);
+          ctx.stroke();
+        } else if (pu.kind === 'wormhole') {
+          // Spinning portal spiral icon
+          ctx.save();
+          ctx.rotate(timeSec * 3.5);
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.78, 0, Math.PI * 1.35);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.42, Math.PI, Math.PI * 2.35);
+          ctx.stroke();
+          ctx.restore();
+        } else if (pu.kind === 'homing') {
+          // Target crosshair reticle icon
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.62, 0, Math.PI * 2);
+          ctx.moveTo(-s * 0.9, 0);
+          ctx.lineTo(-s * 0.35, 0);
+          ctx.moveTo(s * 0.35, 0);
+          ctx.lineTo(s * 0.9, 0);
+          ctx.moveTo(0, -s * 0.9);
+          ctx.lineTo(0, -s * 0.35);
+          ctx.moveTo(0, s * 0.35);
+          ctx.lineTo(0, s * 0.9);
+          ctx.stroke();
+        } else if (pu.kind === 'emp') {
+          // Concentric EMP shockwave rings
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.82, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.36, 0, Math.PI * 2);
+          ctx.fill();
         }
 
         ctx.restore();
@@ -863,6 +1030,10 @@
       const enemySide = viewSide === 'left' ? 'right' : 'left';
       const enemy = players[enemySide];
       if (!enemy || !enemy.alive) return;
+
+      // Hide edge marker when the opponent is currently invading our screen via wormhole
+      const enemyPos = this.worldToScreen(enemy.x, enemy.y, viewSide, bezelGap);
+      if (enemyPos.x >= 0 && enemyPos.x <= this.width) return;
 
       const color = enemySide === 'right' ? COLORS.right : COLORS.left;
       const core = enemySide === 'right' ? COLORS.rightCore : COLORS.leftCore;

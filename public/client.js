@@ -394,6 +394,16 @@
       case 'event': {
         renderer.handleEvent(msg, getViewSide(), bezelGap);
         audio.play(msg.event, msg);
+        if (msg.event === 'powerup') {
+          const who = msg.side === 'left' ? 'PC 1' : msg.side === 'right' ? 'PC 2' : '';
+          if (msg.kind === 'wormhole') {
+            showToast(`🌀 WURMLOCH! ${who} springt auf den Gegner-Screen!`, true);
+          } else if (msg.kind === 'emp') {
+            showToast(`⚡ EMP! ${who} löscht alle Laser & verlangsamt Gegner!`, true);
+          } else if (msg.kind === 'megalaser') {
+            showToast(`🔥 MEGA-LASER aktiviert (${who})!`, true);
+          }
+        }
         if (msg.scores) {
           scores = { left: msg.scores.left || 0, right: msg.scores.right || 0 };
         }
@@ -539,13 +549,21 @@
     const sSec = player.shield > 0 ? player.shield.toFixed(1) : '';
     const rSec = player.rapidFire > 0 ? player.rapidFire.toFixed(1) : '';
     const tSec = player.tripleShot > 0 ? player.tripleShot.toFixed(1) : '';
-    const puKey = `${sSec}|${rSec}|${tSec}`;
+    const mSec = player.megaLaser > 0 ? player.megaLaser.toFixed(1) : '';
+    const wSec = player.wormhole > 0 ? player.wormhole.toFixed(1) : '';
+    const hSec = player.homing > 0 ? player.homing.toFixed(1) : '';
+    const slSec = player.slowed > 0 ? player.slowed.toFixed(1) : '';
+    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}`;
     if (hudCache.powerupKey !== puKey) {
       hudCache.powerupKey = puKey;
       const badges = [];
       if (sSec) badges.push(`<span class="pu-badge pu-shield">SCHILD ${sSec}s</span>`);
       if (rSec) badges.push(`<span class="pu-badge pu-rapid">RAPID ${rSec}s</span>`);
       if (tSec) badges.push(`<span class="pu-badge pu-triple">TRIPLE ${tSec}s</span>`);
+      if (mSec) badges.push(`<span class="pu-badge pu-mega">MEGA ${mSec}s</span>`);
+      if (wSec) badges.push(`<span class="pu-badge pu-wormhole">WURMLOCH ${wSec}s</span>`);
+      if (hSec) badges.push(`<span class="pu-badge pu-homing">HOMING ${hSec}s</span>`);
+      if (slSec) badges.push(`<span class="pu-badge pu-emp">EMP SLOW ${slSec}s</span>`);
       hudPowerups.innerHTML = badges.join('');
     }
 

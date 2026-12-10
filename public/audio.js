@@ -84,7 +84,11 @@
 
       switch (eventName) {
         case 'shoot':
-          this._playShoot(ctx, detail.side);
+          if (detail.kind === 'megalaser') {
+            this._playMegaShoot(ctx);
+          } else {
+            this._playShoot(ctx, detail.side);
+          }
           break;
         case 'bounce':
           this._playBounce(ctx);
@@ -241,13 +245,95 @@
       osc.stop(now + 0.17);
     }
 
+    _playMegaShoot(ctx) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.28);
+
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(160, now);
+      sub.frequency.exponentialRampToValueAtTime(42, now + 0.28);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, now);
+      filter.frequency.exponentialRampToValueAtTime(320, now + 0.28);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.42, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+
+      osc.connect(filter);
+      sub.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.master);
+
+      osc.start(now);
+      sub.start(now);
+      osc.stop(now + 0.31);
+      sub.stop(now + 0.31);
+    }
+
     _playPowerup(ctx, kind) {
       const now = ctx.currentTime;
+
+      if (kind === 'wormhole' || kind === 'wormhole_exit' || kind === 'wormhole_return') {
+        // Dimensional warp sweep
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(920, now + 0.14);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.3);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.28, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.33);
+        return;
+      }
+
+      if (kind === 'emp') {
+        // Descending electric EMP pulse
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(760, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.36);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1800, now);
+        filter.frequency.exponentialRampToValueAtTime(180, now + 0.36);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.35, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.39);
+        return;
+      }
+
       const chords = {
         shield: [523.25, 659.25, 783.99, 1046.5],
         rapid: [587.33, 739.99, 880.0, 1174.66],
         triple: [493.88, 659.25, 987.77, 1318.51],
-        heal: [440.0, 554.37, 659.25, 880.0]
+        heal: [440.0, 554.37, 659.25, 880.0],
+        megalaser: [329.63, 440.0, 659.25, 880.0],
+        homing: [554.37, 698.46, 830.61, 1108.73]
       };
       const notes = chords[kind] || chords.shield;
 

@@ -4,9 +4,10 @@
   const AIM_SEND_INTERVAL_MS = 33; // ~30 Hz cap for mouse aim updates
   const AIM_EPSILON = 0.004;
   const MAX_SNAPSHOTS = 16;
-  const MIN_INTERP_DELAY_MS = 28;
-  const MAX_INTERP_DELAY_MS = 85;
-  const MAX_EXTRAPOLATION_SEC = 0.045;
+  const MIN_INTERP_DELAY_MS = 24;
+  const MAX_INTERP_DELAY_MS = 75;
+  const MAX_EXTRAPOLATION_SEC = 0.06;
+  const prevProjMap = new Map();
 
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
@@ -144,6 +145,7 @@
 
   function applyGfxMode(enabled, persist = true) {
     lowGfxMode = Boolean(enabled);
+    document.body.classList.toggle('low-gfx', lowGfxMode);
     if (persist) {
       try {
         window.localStorage.setItem('csd_low_gfx', lowGfxMode ? '1' : '0');
@@ -820,7 +822,12 @@
     const hSec = player.homing > 0 ? player.homing.toFixed(1) : '';
     const slSec = player.slowed > 0 ? player.slowed.toFixed(1) : '';
     const cSec = player.cloak > 0 ? player.cloak.toFixed(1) : '';
-    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}|${cSec}`;
+    const ovrSec = player.overdrive > 0 ? player.overdrive.toFixed(1) : '';
+    const rflSec = player.reflect > 0 ? player.reflect.toFixed(1) : '';
+    const vtxSec = player.vortex > 0 ? player.vortex.toFixed(1) : '';
+    const prcSec = player.pierce > 0 ? player.pierce.toFixed(1) : '';
+    const frzSec = player.frozen > 0 ? player.frozen.toFixed(1) : '';
+    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}|${cSec}|${ovrSec}|${rflSec}|${vtxSec}|${prcSec}|${frzSec}`;
     if (hudCache.powerupKey !== puKey) {
       hudCache.powerupKey = puKey;
       const badges = [];
@@ -832,6 +839,11 @@
       if (hSec) badges.push(`<span class="pu-badge pu-homing">[HOMING ${hSec}s]</span>`);
       if (slSec) badges.push(`<span class="pu-badge pu-emp">[EMP ${slSec}s]</span>`);
       if (cSec) badges.push(`<span class="pu-badge pu-wormhole">[TARN ${cSec}s]</span>`);
+      if (ovrSec) badges.push(`<span class="pu-badge pu-overdrive">[OVR ${ovrSec}s]</span>`);
+      if (rflSec) badges.push(`<span class="pu-badge pu-reflect">[RFL ${rflSec}s]</span>`);
+      if (vtxSec) badges.push(`<span class="pu-badge pu-vortex">[VTX ${vtxSec}s]</span>`);
+      if (prcSec) badges.push(`<span class="pu-badge pu-pierce">[PRC ${prcSec}s]</span>`);
+      if (frzSec) badges.push(`<span class="pu-badge pu-freeze">[FRZ ${frzSec}s]</span>`);
       hudPowerups.innerHTML = badges.join('');
     }
 
@@ -1097,7 +1109,7 @@
       };
     };
 
-    const prevProjMap = new Map();
+    prevProjMap.clear();
     if (Array.isArray(stateA.projectiles)) {
       for (const p of stateA.projectiles) {
         prevProjMap.set(p.id, p);
@@ -1490,9 +1502,9 @@
         hudPerf.textContent = `${fps} FPS · ${hz} Hz`;
         hudPerf.classList.toggle('perf-warn', fps < 45 || (phase === 'playing' && hz < 40));
       }
-      if (!lowGfxMode && fps > 0 && fps < 38) {
+      if (!lowGfxMode && fps > 0 && fps < 46) {
         lowFpsStreak += 1;
-        if (lowFpsStreak >= 3) {
+        if (lowFpsStreak >= 2) {
           lowFpsStreak = 0;
           applyGfxMode(true, false);
           showToast('Performance-Modus aktiv (3D-Hintergrund statisch für max. FPS)', true);

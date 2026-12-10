@@ -12,6 +12,7 @@ const { GameEngine, ALL_SIDES } = require('./game');
 const DEFAULT_PORT = 3000;
 const DEFAULT_HOST = '0.0.0.0';
 const TICK_MS = 1000 / 60;
+const MAX_STATE_BUFFERED_BYTES = 8192;
 
 /**
  * Detects the best LAN IPv4 address for PC 2 to connect to.
@@ -88,8 +89,13 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
     broadcast(game.getLobbyUpdate(getTakenSides()));
   }
 
-  function broadcastState() {
-    broadcast(game.getState());
+  function broadcastState(force = false) {
+    const encoded = JSON.stringify(game.getState());
+    for (const client of wss.clients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (!force && client.bufferedAmount > MAX_STATE_BUFFERED_BYTES) continue;
+      client.send(encoded);
+    }
   }
 
   app.get('/api/info', (_req, res) => {
@@ -182,28 +188,28 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
           }
           broadcastLobbyUpdate();
           if (game.phase !== 'lobby') {
-            broadcastState();
+            broadcastState(true);
           }
           break;
         }
         case 'start_calibration': {
           game.startCalibration(getTakenSides());
           broadcastLobbyUpdate();
-          broadcastState();
+          broadcastState(true);
           startTickLoop();
           break;
         }
         case 'start_match': {
           game.startMatch(true, getTakenSides());
           broadcastLobbyUpdate();
-          broadcastState();
+          broadcastState(true);
           startTickLoop();
           break;
         }
         case 'rematch': {
           game.rematch(getTakenSides());
           broadcastLobbyUpdate();
-          broadcastState();
+          broadcastState(true);
           startTickLoop();
           break;
         }
@@ -218,7 +224,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
             return;
           }
           broadcastLobbyUpdate();
-          broadcastState();
+          broadcastState(true);
           broadcast({
             type: 'event',
             event: 'powerup',
@@ -243,7 +249,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
             return;
           }
           broadcastLobbyUpdate();
-          broadcastState();
+          broadcastState(true);
           break;
         }
         default:
@@ -311,7 +317,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
       if (lobbyChanged) {
         broadcastLobbyUpdate();
       }
-      broadcastState();
+      broadcastState(lobbyChanged);
     }
 
     if (game.phase === 'calibration' || game.phase === 'playing') {

@@ -4,7 +4,7 @@ const assert = require('assert');
 const http = require('http');
 const { WebSocket } = require('ws');
 const { createServer, DEFAULT_PORT } = require('../server');
-const { GameEngine, UNLOCK_CATALOG } = require('../game');
+const { GameEngine, UNLOCK_CATALOG, POWERUP_KINDS } = require('../game');
 
 function httpGetJson(url) {
   return new Promise((resolve, reject) => {
@@ -295,6 +295,106 @@ async function run() {
       obstacles: sim.obstacles.length,
       portals: sim.portals.length
     });
+
+    // 9. Test 14 power-ups & compact state serialization
+    assert.strictEqual(POWERUP_KINDS.length, 14, 'Expected 14 power-up kinds');
+
+    const simPu = new GameEngine();
+    simPu.setGameMode('open_world');
+    simPu.startMatch(true, { left: true, right: true });
+    const leftP = simPu.players.left;
+    const rightP = simPu.players.right;
+
+    // 9a. nova_burst spawns 10 radial projectiles
+    simPu._applyPowerup('left', leftP, 'nova_burst', []);
+    assert.strictEqual(simPu.projectiles.length, 10, 'nova_burst should spawn 10 projectiles');
+
+    // 9b. freeze sets enemy frozen > 0
+    simPu._applyPowerup('left', leftP, 'freeze', []);
+    assert.ok(rightP.frozen > 0, 'freeze should freeze opponent');
+
+    // 9c. overdrive resets dashCooldown & accelerates player
+    leftP.dashCooldown = 1.5;
+    simPu._applyPowerup('left', leftP, 'overdrive', []);
+    assert.strictEqual(leftP.dashCooldown, 0, 'overdrive should reset dashCooldown');
+    assert.ok(leftP.overdrive > 0, 'overdrive timer should be active');
+
+    // 9d. vortex pulls nearby powerup closer
+    simPu.powerups = [{ id: 901, kind: 'heal', x: leftP.x + 0.2, y: leftP.y, radius: 0.024 }];
+    simPu._applyPowerup('left', leftP, 'vortex', []);
+    simPu.step(1 / 60);
+    assert.ok(simPu.powerups[0].x < leftP.x + 0.2, 'vortex should pull nearby powerup');
+
+    // 9e. reflect bounces incoming laser back with owner flipped
+    simPu.projectiles = [{
+      id: 902,
+      owner: 'right',
+      kind: 'laser',
+      x: leftP.x,
+      y: leftP.y,
+      prevX: leftP.x + 0.05,
+      prevY: leftP.y,
+      vx: -1.35,
+      vy: 0,
+      radius: 0.012,
+      damage: 1,
+      bounces: 0,
+      maxBounces: 3
+    }];
+    simPu._applyPowerup('left', leftP, 'reflect', []);
+    simPu.step(1 / 60);
+    assert.strictEqual(simPu.projectiles[0].owner, 'left', 'reflect should flip projectile owner');
+    assert.ok(simPu.projectiles[0].vx > 0, 'reflect should reverse projectile velocity');
+
+    // 9f. pierce destroys 3-HP asteroid in 1 hit without stopping & ignores shield
+    const targetOb = simPu.obstacles[0];
+    const startObsCount = simPu.obstacles.length;
+    rightP.shield = 5.0;
+    const prevRightHp = rightP.hp;
+    simPu.projectiles = [
+      {
+        id: 903,
+        owner: 'left',
+        kind: 'pierce',
+        x: targetOb.x,
+        y: targetOb.y,
+        prevX: targetOb.x - 0.02,
+        prevY: targetOb.y,
+        vx: 2.0,
+        vy: 0,
+        radius: 0.013,
+        damage: 1,
+        bounces: 0,
+        maxBounces: 3
+      },
+      {
+        id: 904,
+        owner: 'left',
+        kind: 'pierce',
+        x: rightP.x,
+        y: rightP.y,
+        prevX: rightP.x - 0.03,
+        prevY: rightP.y,
+        vx: 2.0,
+        vy: 0,
+        radius: 0.013,
+        damage: 1,
+        bounces: 0,
+        maxBounces: 3
+      }
+    ];
+    simPu.step(1 / 60);
+    assert.strictEqual(simPu.obstacles.length, startObsCount - 1, 'pierce should destroy 3-HP asteroid in 1 hit');
+    assert.ok(simPu.projectiles.some((p) => p.id === 903), 'pierce bolt should continue through asteroid');
+    assert.strictEqual(rightP.hp, prevRightHp - 1, 'pierce should bypass shield and deal 1 HP');
+
+    // 9g. Compact state serialization check
+    const compactState = simPu.getState();
+    const compactBytes = JSON.stringify(compactState).length;
+    assert.strictEqual(compactState.unlockCatalog, undefined, 'getState must omit unlockCatalog');
+    assert.ok(compactBytes < 2200, `Expected compact state < 2200 bytes, got ${compactBytes}`);
+    assert.strictEqual(simPu.getLobbyUpdate({ left: true, right: true }).unlockCatalog.length, 14);
+    console.log('[PASS] 14 power-ups & compact state packet:', { compactBytes });
 
     console.log('ALL TESTS PASSED');
   } finally {

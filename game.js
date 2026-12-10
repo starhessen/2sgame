@@ -31,8 +31,9 @@ const MAX_AIM_ANGLE = 0.49;
 const TRIPLE_SPREAD_ANGLE = 0.14;
 
 const POWERUP_RADIUS = 0.024;
-const POWERUP_INTERVAL = 5.0;
+const POWERUP_INTERVAL = 4.2;
 const MAX_POWERUPS = 3;
+const MAX_POWERUPS_OPEN_WORLD = 5;
 const POWERUP_KINDS = [
   'shield',
   'rapid',
@@ -41,7 +42,13 @@ const POWERUP_KINDS = [
   'megalaser',
   'wormhole',
   'homing',
-  'emp'
+  'emp',
+  'overdrive',
+  'reflect',
+  'nova_burst',
+  'vortex',
+  'pierce',
+  'freeze'
 ];
 const SHIELD_DURATION = 8.0;
 const RAPID_DURATION = 6.0;
@@ -51,6 +58,12 @@ const WORMHOLE_DURATION = 4.5;
 const HOMING_DURATION = 6.0;
 const SLOW_DURATION = 4.0;
 const SLOW_SPEED_MULT = 0.5;
+const OVERDRIVE_DURATION = 6.0;
+const REFLECT_DURATION = 5.5;
+const VORTEX_DURATION = 5.5;
+const PIERCE_DURATION = 6.0;
+const FREEZE_DURATION = 2.2;
+const FREEZE_SPEED_MULT = 0.3;
 
 const EXPAND_TRIGGER_SEC = 15.0;
 const EXPAND_DURATION_SEC = 3.5;
@@ -185,6 +198,14 @@ function clamp(val, min, max) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function r4(n) {
+  return Math.round(n * 10000) / 10000;
+}
+
+function r2(n) {
+  return Math.round(n * 100) / 100;
 }
 
 function emptyKeys() {
@@ -375,6 +396,11 @@ class GameEngine {
       homing: 0,
       slowed: 0,
       cloak: 0,
+      overdrive: 0,
+      reflect: 0,
+      vortex: 0,
+      pierce: 0,
+      frozen: 0,
       portalCooldown: 0,
       hitCounter: 0,
       facing,
@@ -1064,6 +1090,14 @@ class GameEngine {
     player.homing = Math.max(0, player.homing - dt);
     player.slowed = Math.max(0, player.slowed - dt);
     player.cloak = Math.max(0, player.cloak - dt);
+    player.overdrive = Math.max(0, player.overdrive - dt);
+    if (player.overdrive > 0) {
+      player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+    }
+    player.reflect = Math.max(0, player.reflect - dt);
+    player.vortex = Math.max(0, player.vortex - dt);
+    player.pierce = Math.max(0, player.pierce - dt);
+    player.frozen = Math.max(0, player.frozen - dt);
     player.portalCooldown = Math.max(0, player.portalCooldown - dt);
     player.warpCooldown = Math.max(0, player.warpCooldown - dt);
     player.novaCooldown = Math.max(0, player.novaCooldown - dt);
@@ -1164,11 +1198,39 @@ class GameEngine {
       events.push(this._makeEvent('dash', player.x, player.y, side, null, null));
     }
 
+    if (player.vortex > 0) {
+      for (const pu of this.powerups) {
+        const dx = player.x - pu.x;
+        const dy = player.y - pu.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.42 && dist > 1e-4) {
+          pu.x += (dx / dist) * 0.45 * dt;
+          pu.y += (dy / dist) * 0.45 * dt;
+        }
+      }
+      for (const proj of this.projectiles) {
+        if (proj.owner === side || proj.owner === 'calibration') continue;
+        const dx = proj.x - player.x;
+        const dy = proj.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 0.26 && dist > 1e-4) {
+          const speed = Math.hypot(proj.vx, proj.vy) || LASER_SPEED;
+          proj.vx += (dx / dist) * 1.4 * dt;
+          proj.vy += (dy / dist) * 1.4 * dt;
+          const nextSpeed = Math.hypot(proj.vx, proj.vy) || 1;
+          proj.vx = (proj.vx / nextSpeed) * speed;
+          proj.vy = (proj.vy / nextSpeed) * speed;
+        }
+      }
+    }
+
     const slowMult = player.slowed > 0 ? SLOW_SPEED_MULT : 1.0;
+    const freezeMult = player.frozen > 0 ? FREEZE_SPEED_MULT : 1.0;
     const overclockMult = this._hasUnlock(side, 'overclock_thrusters') ? 1.22 : 1.0;
+    const overdriveMult = player.overdrive > 0 ? 1.4 : 1.0;
     const openWorldMult = this.arenaExpanded ? OPEN_WORLD_SPEED_MULT : 1.0;
     const cloakMult = player.cloak > 0 ? 1.25 : 1.0;
-    const moveMult = slowMult * overclockMult * openWorldMult * cloakMult;
+    const moveMult = slowMult * freezeMult * overclockMult * overdriveMult * openWorldMult * cloakMult;
 
     if (player.dashTimer > 0) {
       player.dashTimer = Math.max(0, player.dashTimer - dt);
@@ -1346,13 +1408,17 @@ class GameEngine {
   _fireLaser(side, player, events) {
     player.cloak = 0;
     const isMega = player.megaLaser > 0;
-    const isHoming = !isMega && player.homing > 0;
+    const isPierce = !isMega && player.pierce > 0;
+    const isHoming = !isMega && !isPierce && player.homing > 0;
     let cooldown = player.rapidFire > 0 ? RAPID_SHOOT_COOLDOWN : SHOOT_COOLDOWN;
     if (isMega) {
       cooldown = player.rapidFire > 0 ? MEGA_SHOOT_COOLDOWN * 0.65 : MEGA_SHOOT_COOLDOWN;
     }
     if (this._hasUnlock(side, 'overclock_thrusters')) {
       cooldown *= 0.85;
+    }
+    if (player.frozen > 0) {
+      cooldown *= 1.5;
     }
     player.shootCooldown = cooldown;
 
@@ -1364,10 +1430,10 @@ class GameEngine {
     const ricochetPro = this._hasUnlock(side, 'ricochet_pro');
     const twinBlaster = !isMega && this._hasUnlock(side, 'twin_blaster');
 
-    const projRadius = isMega ? MEGA_LASER_RADIUS : LASER_RADIUS;
-    const baseSpeed = isMega ? MEGA_LASER_SPEED : LASER_SPEED;
+    const projRadius = isMega ? MEGA_LASER_RADIUS : isPierce ? LASER_RADIUS * 1.05 : LASER_RADIUS;
+    const baseSpeed = isMega ? MEGA_LASER_SPEED : isPierce ? LASER_SPEED * 1.75 : LASER_SPEED;
     const projSpeed = ricochetPro ? baseSpeed * 1.18 : baseSpeed;
-    const projKind = isMega ? 'mega' : isHoming ? 'homing' : 'laser';
+    const projKind = isMega ? 'mega' : isPierce ? 'pierce' : isHoming ? 'homing' : 'laser';
     const maxBounces = ricochetPro ? MAX_BOUNCES + 3 : MAX_BOUNCES;
 
     const dirX = Math.cos(baseAngle);
@@ -1407,7 +1473,7 @@ class GameEngine {
     events.push(this._makeEvent('shoot', evX, evY, side, null, isMega ? 'megalaser' : null));
   }
 
-  _damagePlayer(targetSide, attackerSide, dmg, hitX, hitY, kind, events) {
+  _damagePlayer(targetSide, attackerSide, dmg, hitX, hitY, kind, events, pierceShield = false) {
     const target = this.players[targetSide];
     if (!target || !target.alive) return;
 
@@ -1426,7 +1492,7 @@ class GameEngine {
       }
     }
 
-    if (target.shield > 0) {
+    if (target.shield > 0 && !pierceShield) {
       target.shield = 0;
       if (dmg > 1) {
         target.hp = Math.max(0, target.hp - 1);
@@ -1639,6 +1705,23 @@ class GameEngine {
           const minR = ob.radius + proj.radius;
           const dist = Math.hypot(dx, dy);
           if (dist < minR && dist > 1e-6) {
+            if (proj.kind === 'pierce') {
+              this.obstacles.splice(i, 1);
+              events.push(this._makeEvent('hit', ob.x, ob.y, proj.owner, null, 'asteroid'));
+              if (this.powerups.length < MAX_POWERUPS_OPEN_WORLD && Math.random() < 0.45) {
+                const kind = POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)];
+                this.powerups.push({
+                  id: this.nextPowerupId++,
+                  kind,
+                  x: ob.x,
+                  y: ob.y,
+                  radius: POWERUP_RADIUS
+                });
+              }
+              i -= 1;
+              continue;
+            }
+
             const nx = dx / dist;
             const ny = dy / dist;
             proj.x = ob.x + nx * (minR + 0.002);
@@ -1654,7 +1737,7 @@ class GameEngine {
             if (ob.hp <= 0) {
               this.obstacles.splice(i, 1);
               events.push(this._makeEvent('hit', ob.x, ob.y, proj.owner, null, 'asteroid'));
-              if (this.powerups.length < MAX_POWERUPS + 2 && Math.random() < 0.45) {
+              if (this.powerups.length < MAX_POWERUPS_OPEN_WORLD && Math.random() < 0.45) {
                 const kind = POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)];
                 this.powerups.push({
                   id: this.nextPowerupId++,
@@ -1683,10 +1766,11 @@ class GameEngine {
       }
 
       if (
-        (proj.kind === 'laser' || proj.kind === 'mega' || proj.kind === 'homing') &&
+        (proj.kind === 'laser' || proj.kind === 'mega' || proj.kind === 'homing' || proj.kind === 'pierce') &&
         ALL_SIDES.includes(proj.owner)
       ) {
         let hitSomething = false;
+        let reflected = false;
         for (const targetSide of this.activeSides) {
           if (targetSide === proj.owner) continue;
           const target = this.players[targetSide];
@@ -1701,20 +1785,36 @@ class GameEngine {
             proj.y
           );
           if (dSq <= hitRadius * hitRadius) {
+            if (target.reflect > 0 && !proj.justReflected) {
+              proj.vx = -proj.vx * 1.2;
+              proj.vy = -proj.vy * 1.2;
+              proj.owner = targetSide;
+              proj.bounces = 0;
+              proj.justReflected = true;
+              const sp = Math.hypot(proj.vx, proj.vy) || 1;
+              proj.x = target.x + (proj.vx / sp) * (hitRadius + 0.004);
+              proj.y = target.y + (proj.vy / sp) * (hitRadius + 0.004);
+              proj.prevX = proj.x;
+              proj.prevY = proj.y;
+              events.push(this._makeEvent('bounce', proj.x, proj.y, targetSide, null, 'reflect'));
+              reflected = true;
+              break;
+            }
             this._damagePlayer(
               targetSide,
               proj.owner,
               proj.damage || 1,
               proj.x,
               proj.y,
-              proj.kind === 'mega' ? 'megalaser' : null,
-              events
+              proj.kind === 'mega' ? 'megalaser' : proj.kind === 'pierce' ? 'pierce' : null,
+              events,
+              proj.kind === 'pierce'
             );
             hitSomething = true;
             break;
           }
         }
-        if (hitSomething) continue;
+        if (hitSomething && !reflected) continue;
       }
 
       remaining.push(proj);
@@ -1725,9 +1825,10 @@ class GameEngine {
 
   _updatePowerups(dt, events) {
     this.powerupTimer += dt;
+    const cap = this.arenaExpanded ? MAX_POWERUPS_OPEN_WORLD : MAX_POWERUPS;
     if (this.powerupTimer >= POWERUP_INTERVAL) {
       this.powerupTimer -= POWERUP_INTERVAL;
-      if (this.powerups.length < MAX_POWERUPS) {
+      if (this.powerups.length < cap) {
         this._spawnPowerup();
       }
     }
@@ -1817,6 +1918,51 @@ class GameEngine {
           enemy.slowed = SLOW_DURATION;
         }
       }
+    } else if (kind === 'overdrive') {
+      player.overdrive = OVERDRIVE_DURATION;
+      player.dashCooldown = 0;
+    } else if (kind === 'reflect') {
+      player.reflect = REFLECT_DURATION;
+    } else if (kind === 'nova_burst') {
+      const boltSpeed = LASER_SPEED * 1.05;
+      const forward = player.radius + LASER_RADIUS + 0.008;
+      const ricochetPro = this._hasUnlock(side, 'ricochet_pro');
+      const maxBounces = ricochetPro ? MAX_BOUNCES + 3 : MAX_BOUNCES;
+      for (let i = 0; i < 10; i += 1) {
+        const a = (i / 10) * Math.PI * 2;
+        const sx = player.x + Math.cos(a) * forward;
+        const sy = player.y + Math.sin(a) * forward;
+        this.projectiles.push({
+          id: this.nextProjectileId++,
+          owner: side,
+          kind: 'laser',
+          x: sx,
+          y: sy,
+          prevX: player.x,
+          prevY: player.y,
+          vx: Math.cos(a) * boltSpeed,
+          vy: Math.sin(a) * boltSpeed,
+          radius: LASER_RADIUS,
+          damage: 1,
+          bounces: 0,
+          maxBounces
+        });
+      }
+      if (events) {
+        events.push(this._makeEvent('shoot', player.x, player.y, side, null, 'nova_burst'));
+      }
+    } else if (kind === 'vortex') {
+      player.vortex = VORTEX_DURATION;
+    } else if (kind === 'pierce') {
+      player.pierce = PIERCE_DURATION;
+    } else if (kind === 'freeze') {
+      for (const otherSide of this.activeSides) {
+        if (otherSide === side) continue;
+        const enemy = this.players[otherSide];
+        if (enemy && enemy.alive) {
+          enemy.frozen = Math.max(enemy.frozen, FREEZE_DURATION);
+        }
+      }
     }
   }
 
@@ -1869,53 +2015,69 @@ class GameEngine {
     };
   }
 
-  _serializePlayer(player) {
-    return {
-      x: player.x,
-      y: player.y,
-      vx: player.vx,
-      vy: player.vy,
+  _serializePlayer(side, player) {
+    if (!player.alive) {
+      return {
+        x: r4(player.x),
+        y: r4(player.y),
+        radius: player.radius,
+        hp: player.hp,
+        maxHp: player.maxHp,
+        alive: false
+      };
+    }
+
+    const out = {
+      x: r4(player.x),
+      y: r4(player.y),
+      vx: r4(player.vx),
+      vy: r4(player.vy),
       radius: player.radius,
       hp: player.hp,
       maxHp: player.maxHp,
-      alive: player.alive,
-      dashCooldown: player.dashCooldown,
-      dashCooldownMax: player.dashCooldownMax,
-      dashActive: player.dashTimer > 0,
-      shield: player.shield,
-      rapidFire: player.rapidFire,
-      tripleShot: player.tripleShot,
-      megaLaser: player.megaLaser,
-      wormhole: player.wormhole,
-      homing: player.homing,
-      slowed: player.slowed,
-      cloak: player.cloak,
+      alive: true,
       facing: player.facing,
-      aimY: player.aimY,
-      aimAngle: player.aimAngle,
-      hasDrone: player.hasDrone,
-      droneX: player.x + Math.cos(player.droneAngle) * 0.072,
-      droneY: player.y + Math.sin(player.droneAngle) * 0.072,
-      warpCooldown: player.warpCooldown,
-      warpCooldownMax: player.warpCooldownMax,
-      novaCooldown: player.novaCooldown,
-      novaCooldownMax: player.novaCooldownMax,
-      mineCooldown: player.mineCooldown,
-      mineCooldownMax: player.mineCooldownMax,
-      turretCooldown: player.turretCooldown,
-      turretCooldownMax: player.turretCooldownMax,
-      cloakCooldown: player.cloakCooldown,
-      cloakCooldownMax: player.cloakCooldownMax,
-      salvoCooldown: player.salvoCooldown,
-      salvoCooldownMax: player.salvoCooldownMax
+      aimAngle: r4(player.aimAngle)
     };
+
+    if (player.aimY !== null) out.aimY = r4(player.aimY);
+    if (player.dashCooldown > 0) out.dashCooldown = r2(player.dashCooldown);
+    if (player.dashCooldownMax !== DASH_COOLDOWN) out.dashCooldownMax = player.dashCooldownMax;
+    if (player.dashTimer > 0) out.dashActive = true;
+    if (player.shield > 0) out.shield = r2(player.shield);
+    if (player.rapidFire > 0) out.rapidFire = r2(player.rapidFire);
+    if (player.tripleShot > 0) out.tripleShot = r2(player.tripleShot);
+    if (player.megaLaser > 0) out.megaLaser = r2(player.megaLaser);
+    if (player.wormhole > 0) out.wormhole = r2(player.wormhole);
+    if (player.homing > 0) out.homing = r2(player.homing);
+    if (player.slowed > 0) out.slowed = r2(player.slowed);
+    if (player.cloak > 0) out.cloak = r2(player.cloak);
+    if (player.overdrive > 0) out.overdrive = r2(player.overdrive);
+    if (player.reflect > 0) out.reflect = r2(player.reflect);
+    if (player.vortex > 0) out.vortex = r2(player.vortex);
+    if (player.pierce > 0) out.pierce = r2(player.pierce);
+    if (player.frozen > 0) out.frozen = r2(player.frozen);
+
+    if (player.hasDrone) {
+      out.hasDrone = true;
+      out.droneX = r4(player.x + Math.cos(player.droneAngle) * 0.072);
+      out.droneY = r4(player.y + Math.sin(player.droneAngle) * 0.072);
+    }
+    if (this._hasUnlock(side, 'warp_drive') && player.warpCooldown > 0) out.warpCooldown = r2(player.warpCooldown);
+    if (this._hasUnlock(side, 'ion_nova') && player.novaCooldown > 0) out.novaCooldown = r2(player.novaCooldown);
+    if (this._hasUnlock(side, 'plasma_mines') && player.mineCooldown > 0) out.mineCooldown = r2(player.mineCooldown);
+    if (this._hasUnlock(side, 'turret_beacon') && player.turretCooldown > 0) out.turretCooldown = r2(player.turretCooldown);
+    if (this._hasUnlock(side, 'phase_cloak') && player.cloakCooldown > 0) out.cloakCooldown = r2(player.cloakCooldown);
+    if (this._hasUnlock(side, 'orbital_beam') && player.salvoCooldown > 0) out.salvoCooldown = r2(player.salvoCooldown);
+
+    return out;
   }
 
   /**
-   * Builds a 60 Hz state packet matching CONTRACT.md (+ 3P, Open-World & unlocks).
+   * Builds a compact 60 Hz state packet matching CONTRACT.md (+ 3P, Open-World & unlocks).
    */
   getState() {
-    return {
+    const out = {
       type: 'state',
       tick: this.tick,
       timestamp: Date.now(),
@@ -1928,11 +2090,11 @@ class GameEngine {
       currentMiddleSide: this.currentMiddleSide,
       expandTriggerSec: EXPAND_TRIGGER_SEC,
       bezelGap: this.bezelGap,
-      worldWidth: this.worldWidth,
-      worldHeight: this.worldHeight,
-      roundTime: this.roundTime,
+      worldWidth: r4(this.worldWidth),
+      worldHeight: r4(this.worldHeight),
+      roundTime: r2(this.roundTime),
       arenaExpanded: this.arenaExpanded,
-      expandProgress: this.expandProgress,
+      expandProgress: r2(this.expandProgress),
       scores: { left: this.scores.left, center: this.scores.center, right: this.scores.right },
       winner: this.winner,
       unlocks: {
@@ -1940,72 +2102,76 @@ class GameEngine {
         center: [...this.unlocks.center],
         right: [...this.unlocks.right]
       },
-      pendingUnlocks: { ...this.pendingUnlocks },
-      unlockOffers: {
-        left: [...this.unlockOffers.left],
-        center: [...this.unlockOffers.center],
-        right: [...this.unlockOffers.right]
-      },
-      rerollsLeft: { ...this.rerollsLeft },
-      unlockCatalog: UNLOCK_CATALOG,
       players: {
-        left: this._serializePlayer(this.players.left),
-        center: this._serializePlayer(this.players.center),
-        right: this._serializePlayer(this.players.right)
+        left: this._serializePlayer('left', this.players.left),
+        center: this._serializePlayer('center', this.players.center),
+        right: this._serializePlayer('right', this.players.right)
       },
       projectiles: this.projectiles.map((p) => ({
         id: p.id,
         owner: p.owner,
         kind: p.kind,
-        x: p.x,
-        y: p.y,
-        prevX: p.prevX,
-        prevY: p.prevY,
-        vx: p.vx,
-        vy: p.vy,
+        x: r4(p.x),
+        y: r4(p.y),
+        prevX: r4(p.prevX),
+        prevY: r4(p.prevY),
+        vx: r4(p.vx),
+        vy: r4(p.vy),
         radius: p.radius,
         bounces: p.bounces
       })),
       powerups: this.powerups.map((pu) => ({
         id: pu.id,
         kind: pu.kind,
-        x: pu.x,
-        y: pu.y,
+        x: r4(pu.x),
+        y: r4(pu.y),
         radius: pu.radius
       })),
       obstacles: this.obstacles.map((ob) => ({
         id: ob.id,
-        x: ob.x,
-        y: ob.y,
-        radius: ob.radius,
-        angle: ob.angle,
+        x: r4(ob.x),
+        y: r4(ob.y),
+        radius: r4(ob.radius),
+        angle: r4(ob.angle),
         hp: ob.hp,
         maxHp: ob.maxHp
       })),
       mines: this.mines.map((m) => ({
         id: m.id,
         owner: m.owner,
-        x: m.x,
-        y: m.y,
+        x: r4(m.x),
+        y: r4(m.y),
         radius: m.radius,
         armed: m.armTimer <= 0
       })),
       portals: this.portals.map((pt) => ({
         id: pt.id,
         targetId: pt.targetId,
-        x: pt.x,
-        y: pt.y,
+        x: r4(pt.x),
+        y: r4(pt.y),
         radius: pt.radius
       })),
       turrets: this.turrets.map((t) => ({
         id: t.id,
         owner: t.owner,
-        x: t.x,
-        y: t.y,
-        angle: t.angle,
-        ttl: t.ttl
+        x: r4(t.x),
+        y: r4(t.y),
+        angle: r4(t.angle),
+        ttl: r2(t.ttl)
       }))
     };
+
+    if (this.phase === 'round_over') {
+      out.pendingUnlocks = { ...this.pendingUnlocks };
+      out.unlockOffers = {
+        left: [...this.unlockOffers.left],
+        center: [...this.unlockOffers.center],
+        right: [...this.unlockOffers.right]
+      };
+      out.rerollsLeft = { ...this.rerollsLeft };
+    }
+
+    return out;
   }
 }
 
@@ -2015,6 +2181,7 @@ module.exports = {
   GAME_MODES,
   MIDDLE_MODES,
   UNLOCK_CATALOG,
+  POWERUP_KINDS,
   DEFAULT_BEZEL_GAP,
   MIN_BEZEL_GAP,
   MAX_BEZEL_GAP,

@@ -619,7 +619,7 @@ function createParallaxController() {
       alpha: false,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.65));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.setClearColor(0x04060a, 1);
 
@@ -729,12 +729,12 @@ function createParallaxController() {
   let staticRenderedSide = null;
   let staticRenderedGap = null;
   let lastCamSide = null;
-  const RENDER_INTERVAL_MS = 45; // ~22 FPS for slow-drifting space backdrop
+  const RENDER_INTERVAL_MS = 50; // ~20 FPS for slow-drifting space backdrop
 
   function resize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerMode ? 0.65 : 0.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerMode ? 0.55 : 0.65));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -843,7 +843,7 @@ function createParallaxController() {
 
     camera.position.set(smoothX, smoothY, 20);
     camera.rotation.set(smoothPitch, smoothYaw, smoothRoll);
-    if (Math.abs(camera.fov - smoothFov) > 0.01) {
+    if (Math.abs(camera.fov - smoothFov) > 0.05) {
       camera.fov = smoothFov;
       camera.updateProjectionMatrix();
     }

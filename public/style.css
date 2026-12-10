@@ -72,6 +72,10 @@ body {
     );
 }
 
+body.low-gfx .crt-overlay {
+  display: none;
+}
+
 .hidden {
   display: none !important;
 }
@@ -202,6 +206,11 @@ body {
 .pu-wormhole { color: #e28bff; }
 .pu-homing { color: #c8ff4d; }
 .pu-emp { color: #5cc8ff; }
+.pu-overdrive { color: #00f5d4; }
+.pu-reflect { color: #60a5fa; }
+.pu-vortex { color: #a78bfa; }
+.pu-pierce { color: #fde047; }
+.pu-freeze { color: #7dd3fc; }
 
 .ability-badges {
   display: flex;

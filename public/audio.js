@@ -336,13 +336,36 @@
         return;
       }
 
+      if (kind === 'freeze') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1480, now);
+        osc.frequency.exponentialRampToValueAtTime(310, now + 0.34);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.28, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.36);
+        return;
+      }
+
       const chords = {
         shield: [523.25, 659.25, 783.99, 1046.5],
         rapid: [587.33, 739.99, 880.0, 1174.66],
         triple: [493.88, 659.25, 987.77, 1318.51],
         heal: [440.0, 554.37, 659.25, 880.0],
         megalaser: [329.63, 440.0, 659.25, 880.0],
-        homing: [554.37, 698.46, 830.61, 1108.73]
+        homing: [554.37, 698.46, 830.61, 1108.73],
+        overdrive: [587.33, 783.99, 987.77, 1479.98],
+        reflect: [392.0, 523.25, 783.99, 1046.5],
+        nova_burst: [440.0, 659.25, 880.0, 1318.51],
+        vortex: [369.99, 493.88, 739.99, 987.77],
+        pierce: [659.25, 880.0, 1174.66, 1567.98]
       };
       const notes = chords[kind] || chords.shield;
 

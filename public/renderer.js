@@ -29,12 +29,19 @@
     homingGlow: 'rgba(184, 255, 0, 0.3)',
     homingCore: '#f4ffd1',
     emp: '#38bdf8',
+    overdrive: '#00f5d4',
+    reflect: '#60a5fa',
+    nova_burst: '#fb7185',
+    vortex: '#a78bfa',
+    pierce: '#fde047',
+    pierceCore: '#ffffff',
+    freeze: '#7dd3fc',
     amber: '#f2a900',
     white: '#ffffff'
   };
 
   const MAX_AIM_ANGLE = 0.49;
-  const TRAIL_MAX_POINTS = 10;
+  const TRAIL_MAX_POINTS = 6;
   const MAX_PARTICLES = 80;
   const CULL_MARGIN_PX = 180;
   const SPRITE_SIZE = 256;
@@ -76,6 +83,47 @@
       this.rebelSprite = this._renderRebelSprite();
       this.bountySprite = this._renderBountySprite();
       this.imperialSprite = this._renderImperialSprite();
+      this.asteroidSprite = this._renderAsteroidSprite();
+    }
+
+    _renderAsteroidSprite() {
+      const s = 128;
+      const c = document.createElement('canvas');
+      c.width = s;
+      c.height = s;
+      const g = c.getContext('2d');
+      const half = s / 2;
+      const rad = 54;
+
+      g.translate(half, half);
+      const grad = g.createLinearGradient(-rad, -rad, rad, rad);
+      grad.addColorStop(0, '#928b82');
+      grad.addColorStop(0.55, '#59544e');
+      grad.addColorStop(1, '#262421');
+      g.fillStyle = grad;
+      g.strokeStyle = '#1b1917';
+      g.lineWidth = 2.4;
+      g.beginPath();
+      const verts = 9;
+      for (let i = 0; i < verts; i += 1) {
+        const a = (i / verts) * Math.PI * 2;
+        const bump = 0.85 + 0.16 * Math.sin(i * 2.7 + 1.1);
+        const vx = Math.cos(a) * rad * bump;
+        const vy = Math.sin(a) * rad * bump;
+        if (i === 0) g.moveTo(vx, vy);
+        else g.lineTo(vx, vy);
+      }
+      g.closePath();
+      g.fill();
+      g.stroke();
+
+      g.fillStyle = 'rgba(20, 18, 16, 0.48)';
+      g.beginPath();
+      g.arc(-rad * 0.28, -rad * 0.2, rad * 0.22, 0, Math.PI * 2);
+      g.arc(rad * 0.26, rad * 0.25, rad * 0.16, 0, Math.PI * 2);
+      g.arc(rad * 0.12, -rad * 0.34, rad * 0.11, 0, Math.PI * 2);
+      g.fill();
+      return c;
     }
 
     _renderBountySprite() {
@@ -599,11 +647,18 @@
         case 'shoot': {
           if (onThisScreen) {
             const isMega = ev.kind === 'megalaser';
-            const color = isMega ? COLORS.megalaser : ev.side === 'right' ? COLORS.right : COLORS.left;
-            this._spawnParticles(wx, wy, isMega ? 10 : 4, color, isMega ? 0.45 : 0.24, isMega ? 0.24 : 0.14, isMega ? 3.4 : 2.0, 'spark');
+            const isNovaBurst = ev.kind === 'nova_burst';
+            const color = isMega
+              ? COLORS.megalaser
+              : isNovaBurst
+                ? COLORS.nova_burst
+                : ev.side === 'right'
+                  ? COLORS.right
+                  : COLORS.left;
+            this._spawnParticles(wx, wy, isMega || isNovaBurst ? 10 : 4, color, isMega ? 0.45 : 0.28, isMega ? 0.24 : 0.16, isMega ? 3.4 : 2.0, 'spark');
             this._spawnParticles(wx, wy, isMega ? 6 : 2, '#fff5cc', 0.22, 0.14, isMega ? 6 : 3.5, 'fire');
-            if (isMega) {
-              this._spawnShockwave(wx, wy, COLORS.megalaser, 0.08, 0.2);
+            if (isMega || isNovaBurst) {
+              this._spawnShockwave(wx, wy, color, isNovaBurst ? 0.14 : 0.08, 0.24);
               this.triggerShake(7, 0.14);
             }
           }
@@ -611,14 +666,16 @@
         }
         case 'bounce': {
           if (onThisScreen) {
-            const color = ev.side === 'right'
-              ? COLORS.right
-              : ev.side === 'left'
-                ? COLORS.left
-                : COLORS.calibration;
-            this._spawnParticles(wx, wy, 9, color, 0.42, 0.24, 2.4, 'spark');
+            const color = ev.kind === 'reflect'
+              ? COLORS.reflect
+              : ev.side === 'right'
+                ? COLORS.right
+                : ev.side === 'left'
+                  ? COLORS.left
+                  : COLORS.calibration;
+            this._spawnParticles(wx, wy, ev.kind === 'reflect' ? 12 : 9, color, 0.42, 0.24, 2.4, 'spark');
             this._spawnParticles(wx, wy, 3, '#fff0c4', 0.18, 0.14, 4.0, 'fire');
-            this._spawnShockwave(wx, wy, color, 0.05, 0.2);
+            this._spawnShockwave(wx, wy, color, ev.kind === 'reflect' ? 0.08 : 0.05, 0.2);
           }
           break;
         }
@@ -649,10 +706,15 @@
         case 'powerup': {
           const isWormhole = ev.kind === 'wormhole' || ev.kind === 'wormhole_exit' || ev.kind === 'wormhole_return';
           const isEmp = ev.kind === 'emp';
+          const isFreeze = ev.kind === 'freeze';
           if (isEmp) {
             this._spawnShockwave(wx, wy, COLORS.emp, 0.45, 0.45);
             this._spawnParticles(wx, wy, 22, COLORS.emp, 0.72, 0.4, 3.0, 'spark');
             this.triggerShake(8, 0.18);
+          } else if (isFreeze) {
+            this._spawnShockwave(wx, wy, COLORS.freeze, 0.36, 0.42);
+            this._spawnParticles(wx, wy, 20, COLORS.freeze, 0.6, 0.38, 2.8, 'spark');
+            this.triggerShake(6, 0.16);
           } else if (isWormhole) {
             if (onThisScreen) {
               this._spawnShockwave(wx, wy, COLORS.wormhole, 0.18, 0.38);
@@ -902,7 +964,7 @@
           const last = trail[trail.length - 1];
           if (!last || Math.hypot(proj.x - last.x, proj.y - last.y) > 0.002) {
             trail.push({ x: proj.x, y: proj.y });
-            const maxPts = proj.kind === 'calibration' ? 20 : TRAIL_MAX_POINTS;
+            const maxPts = proj.kind === 'calibration' ? 14 : (this.lowPowerMode ? 4 : TRAIL_MAX_POINTS);
             while (trail.length > maxPts) {
               trail.shift();
             }
@@ -1282,6 +1344,71 @@
         ctx.restore();
       }
 
+      if (player.overdrive > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.overdrive;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([10, 4]);
+        ctx.rotate(timeSec * 5.2);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.46, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.reflect > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.reflect;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 5]);
+        ctx.rotate(-timeSec * 3.1);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.66, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.vortex > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.vortex;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([4, 7]);
+        ctx.rotate(timeSec * 2.2);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.92, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.pierce > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.pierce;
+        ctx.lineWidth = 2.0;
+        ctx.setLineDash([12, 6]);
+        ctx.rotate(-timeSec * 4.2);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.54, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.frozen > 0) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.freeze;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i += 1) {
+          const a = (i / 6) * Math.PI * 2 + timeSec * 0.5;
+          const hx = Math.cos(a) * size * 1.48;
+          const hy = Math.sin(a) * size * 1.48;
+          if (i === 0) ctx.moveTo(hx, hy);
+          else ctx.lineTo(hx, hy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Orient & bank shuttle + draw additive plasma thrusters + cached studio-lit sprite
       ctx.save();
       ctx.rotate(angle);
@@ -1373,29 +1500,34 @@
 
         const isCalib = proj.kind === 'calibration' || proj.owner === 'calibration';
         const isMega = proj.kind === 'mega';
+        const isPierce = proj.kind === 'pierce';
         const isHoming = proj.kind === 'homing';
         const color = isCalib
           ? COLORS.calibration
           : isMega
             ? COLORS.megalaser
-            : isHoming
-              ? COLORS.homing
-              : proj.owner === 'right'
-                ? COLORS.right
-                : proj.owner === 'center'
-                  ? COLORS.center
-                  : COLORS.left;
+            : isPierce
+              ? COLORS.pierce
+              : isHoming
+                ? COLORS.homing
+                : proj.owner === 'right'
+                  ? COLORS.right
+                  : proj.owner === 'center'
+                    ? COLORS.center
+                    : COLORS.left;
         const core = isCalib
           ? COLORS.calibrationCore
           : isMega
             ? COLORS.megalaserCore
-            : isHoming
-              ? COLORS.homingCore
-              : proj.owner === 'right'
-                ? COLORS.rightCore
-                : proj.owner === 'center'
-                  ? COLORS.centerCore
-                  : COLORS.leftCore;
+            : isPierce
+              ? COLORS.pierceCore
+              : isHoming
+                ? COLORS.homingCore
+                : proj.owner === 'right'
+                  ? COLORS.rightCore
+                  : proj.owner === 'center'
+                    ? COLORS.centerCore
+                    : COLORS.leftCore;
         const rad = Math.max(4, proj.radius * unitScale);
 
         ctx.save();
@@ -1403,26 +1535,21 @@
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Fading optical trail
-        for (let i = 1; i < screenPts.length; i += 1) {
-          const p0 = screenPts[i - 1];
-          const p1 = screenPts[i];
-          const t = i / (screenPts.length - 1);
-
-          ctx.strokeStyle = color;
-          ctx.globalAlpha = t * (isMega ? 0.65 : 0.45);
-          ctx.lineWidth = Math.max(2, rad * (isMega ? 1.85 : 1.25) * t);
+        // Batched 2-pass optical trail polyline (max 2 stroke() calls per projectile)
+        if (screenPts.length >= 2) {
           ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
+          ctx.moveTo(screenPts[0].x, screenPts[0].y);
+          for (let i = 1; i < screenPts.length; i += 1) {
+            ctx.lineTo(screenPts[i].x, screenPts[i].y);
+          }
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = isMega ? 0.52 : isPierce ? 0.56 : 0.36;
+          ctx.lineWidth = Math.max(2, rad * (isMega ? 1.65 : isPierce ? 1.4 : 1.15));
           ctx.stroke();
 
           ctx.strokeStyle = core;
-          ctx.globalAlpha = t * 0.6;
-          ctx.lineWidth = Math.max(1, rad * (isMega ? 0.68 : 0.36) * t);
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = Math.max(1, rad * (isMega ? 0.58 : 0.32));
           ctx.stroke();
         }
 
@@ -1494,7 +1621,13 @@
         megalaser: 'MGA',
         wormhole: 'WRP',
         homing: 'HMG',
-        emp: 'EMP'
+        emp: 'EMP',
+        overdrive: 'OVR',
+        reflect: 'RFL',
+        nova_burst: 'NVA',
+        vortex: 'VTX',
+        pierce: 'PRC',
+        freeze: 'FRZ'
       };
 
       for (const pu of powerups) {
@@ -1908,32 +2041,9 @@
         ctx.translate(pos.x, pos.y);
         ctx.rotate(ob.angle || 0);
 
-        const grad = ctx.createLinearGradient(-r, -r, r, r);
-        grad.addColorStop(0, '#8d867e');
-        grad.addColorStop(0.55, '#59544e');
-        grad.addColorStop(1, '#292724');
-        ctx.fillStyle = grad;
-        ctx.strokeStyle = '#1f1d1b';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        const verts = 9;
-        for (let i = 0; i < verts; i += 1) {
-          const a = (i / verts) * Math.PI * 2;
-          const bump = 0.84 + 0.22 * Math.sin(i * 2.7 + ob.id);
-          const vx = Math.cos(a) * r * bump;
-          const vy = Math.sin(a) * r * bump;
-          if (i === 0) ctx.moveTo(vx, vy);
-          else ctx.lineTo(vx, vy);
+        if (this.asteroidSprite) {
+          ctx.drawImage(this.asteroidSprite, -r * 1.08, -r * 1.08, r * 2.16, r * 2.16);
         }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(22, 20, 18, 0.45)';
-        ctx.beginPath();
-        ctx.arc(-r * 0.28, -r * 0.18, r * 0.22, 0, Math.PI * 2);
-        ctx.arc(r * 0.25, r * 0.26, r * 0.16, 0, Math.PI * 2);
-        ctx.fill();
 
         const hp = typeof ob.hp === 'number' ? ob.hp : 3;
         const maxHp = typeof ob.maxHp === 'number' ? ob.maxHp : 3;

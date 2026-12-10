@@ -394,6 +394,9 @@
       case 'event': {
         renderer.handleEvent(msg, getViewSide(), bezelGap);
         audio.play(msg.event, msg);
+        if (window.SpaceParallax && (msg.event === 'hit' || msg.event === 'round_win')) {
+          window.SpaceParallax.recoil(msg.event === 'round_win' ? 1.4 : 0.7);
+        }
         if (msg.scores) {
           scores = { left: msg.scores.left || 0, right: msg.scores.right || 0 };
         }
@@ -456,13 +459,13 @@
   function updateHudRoleBadge() {
     hudRoleBadge.classList.remove('is-left', 'is-right');
     if (mySide === 'left') {
-      hudRoleBadge.textContent = 'PC 1 · LINKS';
+      hudRoleBadge.textContent = 'REBEL · PC 1';
       hudRoleBadge.classList.add('is-left');
     } else if (mySide === 'right') {
-      hudRoleBadge.textContent = 'PC 2 · RECHTS';
+      hudRoleBadge.textContent = 'IMPERIAL · PC 2';
       hudRoleBadge.classList.add('is-right');
     } else {
-      hudRoleBadge.textContent = 'ZUSCHAUER';
+      hudRoleBadge.textContent = 'BEOBACHTER';
     }
   }
 
@@ -737,6 +740,9 @@
 
   window.addEventListener('resize', () => {
     renderer.resize();
+    if (window.SpaceParallax) {
+      window.SpaceParallax.resize();
+    }
   });
 
   // Side selection
@@ -955,7 +961,11 @@
     }
 
     const renderState = buildInterpolatedState(now);
-    renderer.render(renderState, dt, getViewSide(), now);
+    const viewSide = getViewSide();
+    if (window.SpaceParallax) {
+      window.SpaceParallax.update(renderState, dt, viewSide, now);
+    }
+    renderer.render(renderState, dt, viewSide, now);
 
     requestAnimationFrame(frame);
   }

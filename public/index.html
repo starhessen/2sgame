@@ -3,22 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Cross-Screen Duel</title>
+  <title>CROSS-SCREEN DUEL // MK-IV</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <canvas id="bg-3d-canvas"></canvas>
   <canvas id="game-canvas"></canvas>
+  <div class="crt-overlay" aria-hidden="true"></div>
 
-  <!-- Minimalist In-Game HUD -->
+  <!-- Tactical In-Game HUD -->
   <header id="hud" class="hud hidden">
     <div class="hud-left">
-      <div class="hud-player-tag" id="hud-role-badge">ZUSCHAUER</div>
+      <div class="hud-player-tag" id="hud-role-badge">BEOBACHTER</div>
       <div class="hp-block" id="hud-hp-block">
-        <span class="hud-label">HP</span>
+        <span class="hud-label">HULL</span>
         <div class="hp-bars" id="hud-hp-bars"></div>
       </div>
       <div class="dash-block" id="hud-dash-block">
-        <span class="hud-label">DASH</span>
+        <span class="hud-label">BOOST</span>
         <div class="dash-track">
           <div class="dash-fill" id="hud-dash-fill"></div>
         </div>
@@ -28,11 +30,11 @@
 
     <div class="hud-center">
       <div class="scoreboard">
-        <span class="score-side side-left-text">PC 1</span>
+        <span class="score-side side-left-text">REBEL · PC1</span>
         <span class="score-value side-left-text" id="hud-score-left">0</span>
-        <span class="score-sep">:</span>
+        <span class="score-sep">/</span>
         <span class="score-value side-right-text" id="hud-score-right">0</span>
-        <span class="score-side side-right-text">PC 2</span>
+        <span class="score-side side-right-text">IMP · PC2</span>
       </div>
       <div class="opponent-hp" id="hud-enemy-hp"></div>
     </div>
@@ -41,7 +43,7 @@
       <span id="hud-perf" class="perf-pill" title="Framerate &amp; Server-Updates pro Sekunde">-- FPS · -- Hz</span>
       <button id="btn-hud-mute" class="icon-btn" type="button" title="Ton an/aus">🔊</button>
       <button id="btn-hud-fullscreen" class="icon-btn" type="button" title="Vollbild">⛶</button>
-      <button id="btn-hud-lobby" class="icon-btn text-btn" type="button" title="Lobby öffnen">MENÜ</button>
+      <button id="btn-hud-lobby" class="icon-btn text-btn" type="button" title="Konsole öffnen">KONSOLE</button>
     </div>
   </header>
 
@@ -49,11 +51,11 @@
   <section id="calibration-bar" class="calibration-bar hidden">
     <div class="calib-info">
       <span class="calib-badge">KALIBRIERUNG</span>
-      <span>Bezel-Gap anpassen, bis der Laser nahtlos über beide Monitore gleitet</span>
+      <span>Bezel-Gap justieren, bis der Test-Laser nahtlos über beide Monitore fliegt</span>
     </div>
     <div class="calib-controls">
       <label class="calib-slider-label" for="calib-bezel-slider">
-        Abstand: <strong id="calib-bezel-value">0.06</strong>
+        GAP: <strong id="calib-bezel-value">0.06</strong>
       </label>
       <input
         id="calib-bezel-slider"
@@ -64,47 +66,47 @@
         value="0.06"
       >
       <button id="btn-calib-fullscreen" class="btn btn-secondary btn-sm" type="button">Vollbild</button>
-      <button id="btn-calib-start" class="btn btn-primary btn-sm" type="button">Match starten</button>
-      <button id="btn-calib-lobby" class="btn btn-ghost btn-sm" type="button">Lobby</button>
+      <button id="btn-calib-start" class="btn btn-primary btn-sm" type="button">Gefecht starten</button>
+      <button id="btn-calib-lobby" class="btn btn-ghost btn-sm" type="button">Konsole</button>
     </div>
   </section>
 
-  <!-- Lobby Overlay -->
+  <!-- Tactical Flight Console Overlay -->
   <main id="lobby-overlay" class="overlay">
     <div class="panel lobby-panel">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">2-PC LAN MULTIPLAYER</p>
+          <p class="eyebrow">SECTOR-77 TACTICAL FLIGHT LINK // 2-PC LAN</p>
           <h1 class="game-title">CROSS-SCREEN <span>DUEL</span></h1>
         </div>
         <div class="header-actions">
-          <span id="conn-status" class="status-pill status-connecting">Verbinde…</span>
+          <span id="conn-status" class="status-pill status-connecting">VERBINDE…</span>
           <button id="btn-lobby-mute" class="icon-btn" type="button" title="Ton an/aus">🔊</button>
         </div>
       </div>
 
       <!-- LAN URL Box -->
       <div class="lan-box">
-        <div class="lan-label">LAN-URL für PC 2 (im Browser öffnen)</div>
+        <div class="lan-label">TERMINAL-ADRESSE FÜR PC 2 (IM BROWSER ÖFFNEN)</div>
         <div class="lan-url-row">
-          <code id="lan-url" class="lan-url">Lade Adresse…</code>
-          <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">Kopieren</button>
+          <code id="lan-url" class="lan-url">LADE ADRESSE…</code>
+          <button id="btn-copy-url" class="btn btn-secondary btn-sm" type="button">KOPIEREN</button>
         </div>
       </div>
 
       <!-- Side Selection -->
       <div class="section">
-        <div class="section-title">1. Monitor-Seite wählen</div>
+        <div class="section-title">01 // SHUTTLE-SEITE WÄHLEN</div>
         <div class="side-grid">
           <button id="btn-side-left" class="side-card side-left" type="button" data-side="left">
-            <span class="side-arrow">▶</span>
-            <span class="side-name">PC 1 (Links)</span>
-            <span class="side-status" id="status-side-left">Frei</span>
+            <span class="side-arrow">REBEL ASSAULT ▶</span>
+            <span class="side-name">PC 1 (LINKS)</span>
+            <span class="side-status" id="status-side-left">FREI</span>
           </button>
           <button id="btn-side-right" class="side-card side-right" type="button" data-side="right">
-            <span class="side-arrow">◀</span>
-            <span class="side-name">PC 2 (Rechts)</span>
-            <span class="side-status" id="status-side-right">Frei</span>
+            <span class="side-arrow">◀ IMPERIAL LAMBDA</span>
+            <span class="side-name">PC 2 (RECHTS)</span>
+            <span class="side-status" id="status-side-right">FREI</span>
           </button>
         </div>
       </div>
@@ -112,7 +114,7 @@
       <!-- Bezel Gap Slider -->
       <div class="section">
         <div class="slider-header">
-          <label class="section-title" for="bezel-slider">2. Monitor-Abstand (Bezel-Gap)</label>
+          <label class="section-title" for="bezel-slider">02 // MONITOR-ABSTAND (BEZEL-GAP)</label>
           <span class="bezel-readout" id="bezel-value">0.06</span>
         </div>
         <input
@@ -125,29 +127,29 @@
           value="0.06"
         >
         <div class="slider-scale">
-          <span>0.00 (Nahtlos)</span>
+          <span>0.00 (NAHTLOS)</span>
           <span>0.12</span>
-          <span>0.25 (Breiter Rand)</span>
+          <span>0.25 (BREITER RAHMEN)</span>
         </div>
       </div>
 
       <!-- Action Buttons -->
       <div class="action-row">
-        <button id="btn-fullscreen" class="btn btn-secondary" type="button">Vollbild</button>
-        <button id="btn-calibrate" class="btn btn-accent" type="button">Kalibrierung testen</button>
-        <button id="btn-start-match" class="btn btn-primary" type="button">Match starten</button>
+        <button id="btn-fullscreen" class="btn btn-secondary" type="button">VOLLBILD</button>
+        <button id="btn-calibrate" class="btn btn-accent" type="button">KALIBRIERUNG</button>
+        <button id="btn-start-match" class="btn btn-primary" type="button">MATCH STARTEN</button>
       </div>
 
       <button id="btn-resume-game" class="btn btn-ghost full-width hidden" type="button">
-        Zurück zum laufenden Spiel
+        ZURÜCK ZUM LAUFENDEN GEFECHT
       </button>
 
       <!-- Controls Legend -->
       <div class="controls-bar">
-        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Pfeile</kbd> Bewegen</span>
-        <span><kbd>Space</kbd> / <kbd>LMB</kbd> Schießen</span>
-        <span><kbd>Shift</kbd> / <kbd>RMB</kbd> Dash</span>
-        <span><kbd>Maus Y</kbd> Zielen</span>
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>PFEILE</kbd> STEUERN</span>
+        <span><kbd>SPACE</kbd> / <kbd>LMB</kbd> FEUER</span>
+        <span><kbd>SHIFT</kbd> / <kbd>RMB</kbd> SCHUB</span>
+        <span><kbd>MAUS Y</kbd> ZIELEN</span>
       </div>
     </div>
   </main>
@@ -155,7 +157,7 @@
   <!-- Round Over / Rematch Overlay -->
   <section id="round-over-overlay" class="overlay hidden">
     <div class="panel round-panel">
-      <p class="eyebrow" id="round-sublabel">RUNDE BEENDET</p>
+      <p class="eyebrow" id="round-sublabel">GEFECHT BEENDET</p>
       <h2 class="winner-title" id="round-winner-title">PC 1 GEWINNT!</h2>
       <div class="round-score">
         <span class="side-left-text" id="round-score-left">0</span>
@@ -163,9 +165,9 @@
         <span class="side-right-text" id="round-score-right">0</span>
       </div>
       <div class="action-row">
-        <button id="btn-rematch" class="btn btn-primary" type="button">Rematch</button>
-        <button id="btn-new-match" class="btn btn-secondary" type="button">Neu starten (0:0)</button>
-        <button id="btn-round-lobby" class="btn btn-ghost" type="button">Lobby</button>
+        <button id="btn-rematch" class="btn btn-primary" type="button">REMATCH</button>
+        <button id="btn-new-match" class="btn btn-secondary" type="button">NEUSTART (0:0)</button>
+        <button id="btn-round-lobby" class="btn btn-ghost" type="button">KONSOLE</button>
       </div>
     </div>
   </section>
@@ -173,6 +175,7 @@
   <!-- Error / Info Toast -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script type="module" src="parallax3d.js"></script>
   <script src="audio.js"></script>
   <script src="renderer.js"></script>
   <script src="client.js"></script>

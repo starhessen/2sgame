@@ -33,7 +33,7 @@
 
   const MAX_AIM_ANGLE = 0.49;
   const TRAIL_MAX_POINTS = 10;
-  const MAX_PARTICLES = 160;
+  const MAX_PARTICLES = 80;
   const CULL_MARGIN_PX = 180;
   const SPRITE_SIZE = 256;
   const SPRITE_UNIT = 78;
@@ -48,7 +48,8 @@
       this.ctx = canvas.getContext('2d', { desynchronized: true }) || canvas.getContext('2d');
       this.width = window.innerWidth;
       this.height = window.innerHeight;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.0);
+      this.lowPowerMode = false;
 
       this.particles = [];
       this.shockwaves = [];
@@ -364,8 +365,15 @@
       return c;
     }
 
+    setLowPowerMode(enabled) {
+      this.lowPowerMode = Boolean(enabled);
+      if (this.lowPowerMode && this.particles.length > 36) {
+        this.particles.length = 36;
+      }
+    }
+
     resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.0);
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.canvas.width = Math.floor(this.width * this.dpr);
@@ -516,8 +524,9 @@
           kind
         });
       }
-      if (this.particles.length > MAX_PARTICLES) {
-        this.particles.splice(0, this.particles.length - MAX_PARTICLES);
+      const cap = this.lowPowerMode ? 36 : MAX_PARTICLES;
+      if (this.particles.length > cap) {
+        this.particles.splice(0, this.particles.length - cap);
       }
     }
 

@@ -29,6 +29,7 @@
   const hudScoreRight = document.getElementById('hud-score-right');
   const hudEnemyHp = document.getElementById('hud-enemy-hp');
   const hudPerf = document.getElementById('hud-perf');
+  const btnHudGfx = document.getElementById('btn-hud-gfx');
   const btnHudMute = document.getElementById('btn-hud-mute');
   const btnHudFullscreen = document.getElementById('btn-hud-fullscreen');
   const btnHudLobby = document.getElementById('btn-hud-lobby');
@@ -97,6 +98,33 @@
   let frameCount = 0;
   let packetCount = 0;
   let lastPerfSampleAt = performance.now();
+  let lowFpsStreak = 0;
+  let lowGfxMode = false;
+  try {
+    lowGfxMode = window.localStorage.getItem('csd_low_gfx') === '1';
+  } catch {
+    lowGfxMode = false;
+  }
+
+  function applyGfxMode(enabled, persist = true) {
+    lowGfxMode = Boolean(enabled);
+    if (persist) {
+      try {
+        window.localStorage.setItem('csd_low_gfx', lowGfxMode ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (window.SpaceParallax && window.SpaceParallax.setLowPowerMode) {
+      window.SpaceParallax.setLowPowerMode(lowGfxMode);
+    }
+    if (renderer.setLowPowerMode) {
+      renderer.setLowPowerMode(lowGfxMode);
+    }
+    if (btnHudGfx) {
+      btnHudGfx.textContent = lowGfxMode ? '3D LOW' : '3D ON';
+    }
+  }
 
   // Cached HUD values to avoid 60 Hz DOM thrashing
   const hudCache = {
@@ -966,7 +994,7 @@
       }
     }
 
-    // Update FPS / Net Hz readout twice per second
+    // Update FPS / Net Hz readout twice per second + automatic FPS safeguard
     const perfElapsed = now - lastPerfSampleAt;
     if (perfElapsed >= 500) {
       const fps = Math.round((frameCount * 1000) / perfElapsed);
@@ -977,6 +1005,16 @@
       if (hudPerf) {
         hudPerf.textContent = `${fps} FPS · ${hz} Hz`;
         hudPerf.classList.toggle('perf-warn', fps < 45 || (phase === 'playing' && hz < 40));
+      }
+      if (!lowGfxMode && fps > 0 && fps < 38) {
+        lowFpsStreak += 1;
+        if (lowFpsStreak >= 3) {
+          lowFpsStreak = 0;
+          applyGfxMode(true, false);
+          showToast('Performance-Modus aktiv (3D-Hintergrund statisch für max. FPS)', true);
+        }
+      } else {
+        lowFpsStreak = 0;
       }
     }
 
@@ -991,6 +1029,13 @@
   }
 
   // ==================== BOOTSTRAP ====================
+  if (btnHudGfx) {
+    btnHudGfx.addEventListener('click', () => {
+      applyGfxMode(!lowGfxMode, true);
+      showToast(lowGfxMode ? '3D LOW: Hintergrund statisch (max. FPS)' : '3D ON: 3D-Parallax aktiv', true);
+    });
+  }
+  applyGfxMode(lowGfxMode, false);
   updateMuteButtons();
   updateHudRoleBadge();
   updateLobbyUI();

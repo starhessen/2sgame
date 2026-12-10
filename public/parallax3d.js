@@ -378,7 +378,7 @@ function buildRingedPlanet(rand) {
   group.position.set(16, 13, -135);
 
   const planetTex = createGasGiantTexture(rand);
-  const planetGeo = new THREE.SphereGeometry(15.5, 44, 32);
+  const planetGeo = new THREE.SphereGeometry(15.5, 22, 16);
   const planetMat = new THREE.MeshLambertMaterial({
     map: planetTex
   });
@@ -432,7 +432,7 @@ function buildRingedPlanet(rand) {
   group.add(ring);
 
   // Cratered lunar regolith moon
-  const moonGeo = new THREE.SphereGeometry(2.9, 28, 20);
+  const moonGeo = new THREE.SphereGeometry(2.9, 14, 10);
   const moonMat = new THREE.MeshLambertMaterial({
     map: createMoonTexture(rand)
   });
@@ -554,7 +554,7 @@ function buildAsteroids(rand, count) {
 
   for (let i = 0; i < count; i += 1) {
     const radius = 0.6 + rand() * 1.45;
-    const geo = new THREE.IcosahedronGeometry(radius, 2);
+    const geo = new THREE.IcosahedronGeometry(radius, 1);
     const pos = geo.attributes.position;
 
     // Coherent directional rock deformation so shared vertices stay welded smoothly
@@ -615,11 +615,11 @@ function createParallaxController() {
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       alpha: false,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.75));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.setClearColor(0x04060a, 1);
 
@@ -681,11 +681,11 @@ function createParallaxController() {
   sunSprite.scale.set(28, 28, 1);
   scene.add(sunSprite);
 
-  // Optical circular stars across 3 parallax layers
+  // Optical circular stars across 3 parallax layers (optimized counts)
   const starTex = createStarTexture();
-  const farStars = createStarLayer(rand, 520, 280, 140, -185, -115, 1.25, starTex, 0xf8f1e0);
-  const midStars = createStarLayer(rand, 270, 220, 110, -95, -45, 1.05, starTex, 0xe8be78);
-  const nearDust = createStarLayer(rand, 110, 150, 75, -22, -7, 0.65, starTex, 0x9db8d4);
+  const farStars = createStarLayer(rand, 360, 280, 140, -185, -115, 1.35, starTex, 0xf8f1e0);
+  const midStars = createStarLayer(rand, 180, 220, 110, -95, -45, 1.1, starTex, 0xe8be78);
+  const nearDust = createStarLayer(rand, 65, 150, 75, -22, -7, 0.7, starTex, 0x9db8d4);
   scene.add(farStars, midStars, nearDust);
 
   const { group: planetGroup, planet, moon } = buildRingedPlanet(rand);
@@ -709,7 +709,7 @@ function createParallaxController() {
   const imperialShip = buildImperialStarDestroyer(hullTex, ionGlowTex);
   scene.add(rebelShip, imperialShip);
 
-  const asteroids = buildAsteroids(rand, 18);
+  const asteroids = buildAsteroids(rand, 12);
   for (const a of asteroids) {
     scene.add(a.mesh);
   }
@@ -725,15 +725,31 @@ function createParallaxController() {
   let lastIdleAt = performance.now();
   let lastRenderAt = 0;
   let accumDt = 0;
-  const RENDER_INTERVAL_MS = 22;
+  let lowPowerMode = false;
+  let staticRenderedSide = null;
+  let staticRenderedGap = null;
+  const RENDER_INTERVAL_MS = 45; // ~22 FPS for slow-drifting space backdrop
 
   function resize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPowerMode ? 0.65 : 0.75));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    staticRenderedSide = null;
+  }
+
+  function setLowPowerMode(enabled) {
+    const next = Boolean(enabled);
+    if (lowPowerMode === next) return;
+    lowPowerMode = next;
+    staticRenderedSide = null;
+    resize();
+  }
+
+  function isLowPowerMode() {
+    return lowPowerMode;
   }
 
   function recoil(strength = 0.7) {
@@ -819,25 +835,42 @@ function createParallaxController() {
   function update(state, dt, viewSide, nowMs) {
     externalDriveActive = true;
     const now = nowMs || performance.now();
+    const side = viewSide === 'right' ? 'right' : 'left';
+    const gap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
+
+    // In Low-Power Mode, render the 3D space backdrop once per side/resize (0% ongoing GPU cost!)
+    if (lowPowerMode) {
+      if (staticRenderedSide !== side || Math.abs((staticRenderedGap ?? -1) - gap) > 0.001) {
+        staticRenderedSide = side;
+        staticRenderedGap = gap;
+        stepScene(state, 0.016, side, now);
+      }
+      return;
+    }
+
     accumDt += clamp(dt || 0.016, 0.001, 0.05);
     if (now - lastRenderAt < RENDER_INTERVAL_MS) return;
     lastRenderAt = now;
     const stepDt = clamp(accumDt, 0.001, 0.08);
     accumDt = 0;
-    stepScene(state, stepDt, viewSide, now);
+    stepScene(state, stepDt, side, now);
   }
 
   function idleLoop(nowMs) {
     if (externalDriveActive) return;
-    const dt = clamp((nowMs - lastIdleAt) / 1000, 0.001, 0.05);
-    lastIdleAt = nowMs;
-    stepScene(null, dt, 'left', nowMs);
+    if (lowPowerMode && staticRenderedSide === 'left') return;
+    if (nowMs - lastIdleAt >= RENDER_INTERVAL_MS) {
+      const dt = clamp((nowMs - lastIdleAt) / 1000, 0.001, 0.08);
+      lastIdleAt = nowMs;
+      staticRenderedSide = 'left';
+      stepScene(null, dt, 'left', nowMs);
+    }
     requestAnimationFrame(idleLoop);
   }
 
   requestAnimationFrame(idleLoop);
 
-  return { update, resize, recoil };
+  return { update, resize, recoil, setLowPowerMode, isLowPowerMode };
 }
 
 window.SpaceParallax = createParallaxController();

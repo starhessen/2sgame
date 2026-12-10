@@ -1,0 +1,205 @@
+'use strict';
+
+const assert = require('assert');
+const http = require('http');
+const { WebSocket } = require('ws');
+const { createServer, DEFAULT_PORT } = require('../server');
+
+function httpGetJson(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        try {
+          resolve({ statusCode: res.statusCode, json: JSON.parse(body) });
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }).on('error', reject);
+  });
+}
+
+function createClient(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    const messages = [];
+    const waiters = [];
+
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      messages.push(msg);
+      for (let i = waiters.length - 1; i >= 0; i -= 1) {
+        const w = waiters[i];
+        if (w.predicate(msg)) {
+          waiters.splice(i, 1);
+          clearTimeout(w.timer);
+          w.resolve(msg);
+        }
+      }
+    });
+
+    function waitFor(predicate, timeoutMs = 6000, label = 'message') {
+      const existing = messages.find(predicate);
+      if (existing) return Promise.resolve(existing);
+      return new Promise((res, rej) => {
+        const entry = {
+          predicate,
+          resolve: res,
+          timer: setTimeout(() => {
+            const idx = waiters.indexOf(entry);
+            if (idx >= 0) waiters.splice(idx, 1);
+            rej(new Error(`Timed out waiting for ${label}`));
+          }, timeoutMs)
+        };
+        waiters.push(entry);
+      });
+    }
+
+    function clearMessages() {
+      messages.length = 0;
+    }
+
+    function send(payload) {
+      ws.send(JSON.stringify(payload));
+    }
+
+    ws.once('open', () => resolve({ ws, messages, waitFor, clearMessages, send }));
+    ws.once('error', reject);
+  });
+}
+
+async function run() {
+  assert.strictEqual(DEFAULT_PORT, 3000, 'Default port must be 3000');
+
+  const srv = createServer({ port: 0, host: '127.0.0.1' });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const wsUrl = `ws://127.0.0.1:${port}`;
+
+  let c1;
+  let c2;
+  let c3;
+
+  try {
+    // 1. Verify /api/info
+    const infoRes = await httpGetJson(`${baseUrl}/api/info`);
+    assert.strictEqual(infoRes.statusCode, 200);
+    assert.strictEqual(typeof infoRes.json.lanIp, 'string');
+    assert.strictEqual(infoRes.json.port, port);
+    assert.strictEqual(infoRes.json.url, `http://${infoRes.json.lanIp}:${port}`);
+    console.log('[PASS] GET /api/info:', infoRes.json);
+
+    // 2. Connect left & right clients and test join + duplicate error
+    c1 = await createClient(wsUrl);
+    const initLobby = await c1.waitFor((m) => m.type === 'lobby_update', 2000, 'initial lobby');
+    assert.strictEqual(initLobby.phase, 'lobby');
+    assert.strictEqual(initLobby.bezelGap, 0.06);
+    assert.deepStrictEqual(initLobby.takenSides, { left: false, right: false });
+
+    c1.clearMessages();
+    c1.send({ type: 'join', side: 'left' });
+    const joined1 = await c1.waitFor((m) => m.type === 'joined', 2000, 'joined left');
+    assert.strictEqual(joined1.side, 'left');
+
+    c3 = await createClient(wsUrl);
+    await c3.waitFor((m) => m.type === 'lobby_update');
+    c3.send({ type: 'join', side: 'left' });
+    const dupErr = await c3.waitFor((m) => m.type === 'error', 2000, 'duplicate side error');
+    assert.strictEqual(dupErr.message, 'Side already taken');
+    c3.ws.close();
+    c3 = null;
+
+    c2 = await createClient(wsUrl);
+    c2.send({ type: 'join', side: 'right' });
+    const joined2 = await c2.waitFor((m) => m.type === 'joined', 2000, 'joined right');
+    assert.strictEqual(joined2.side, 'right');
+    console.log('[PASS] join & duplicate-side rejection');
+
+    // 3. Test config (bezelGap)
+    c1.clearMessages();
+    c1.send({ type: 'config', bezelGap: 0.12 });
+    const cfgLobby = await c1.waitFor(
+      (m) => m.type === 'lobby_update' && Math.abs(m.bezelGap - 0.12) < 1e-6,
+      2000,
+      'bezelGap lobby_update'
+    );
+    assert.strictEqual(cfgLobby.bezelGap, 0.12);
+    console.log('[PASS] config bezelGap=0.12');
+
+    // 4. Test calibration crossing the bezel gap
+    c1.clearMessages();
+    c1.send({ type: 'start_calibration' });
+    const crossedState = await c1.waitFor(
+      (m) =>
+        m.type === 'state' &&
+        m.phase === 'calibration' &&
+        m.projectiles.some((p) => p.kind === 'calibration' && p.x > 1.0 + 0.12),
+      5000,
+      'calibration laser crossing bezel gap'
+    );
+    assert.strictEqual(crossedState.worldWidth, 2.12);
+    console.log('[PASS] calibration laser crossed bezel gap to x > 1.12');
+
+    // 5. Test match start, dash, shoot, hit, round_win, round_over
+    c1.clearMessages();
+    c2.clearMessages();
+    c1.send({ type: 'start_match' });
+    await c1.waitFor((m) => m.type === 'state' && m.phase === 'playing', 2000, 'playing state');
+
+    // Trigger dash + shoot at aimY=0.5 so lasers travel horizontally across bezel gap to right player
+    c1.send({
+      type: 'input',
+      keys: { up: false, down: false, left: false, right: false, shoot: true, dash: true },
+      aimY: 0.5
+    });
+
+    await c1.waitFor((m) => m.type === 'event' && m.event === 'dash', 2000, 'dash event');
+    await c1.waitFor((m) => m.type === 'event' && m.event === 'shoot', 2000, 'shoot event');
+    await c1.waitFor((m) => m.type === 'event' && m.event === 'hit', 5000, 'hit event');
+    const winEvent = await c1.waitFor(
+      (m) => m.type === 'event' && m.event === 'round_win',
+      8000,
+      'round_win event'
+    );
+    assert.strictEqual(winEvent.winner, 'left');
+    assert.strictEqual(winEvent.scores.left, 1);
+
+    const roundOverState = await c1.waitFor(
+      (m) => m.type === 'state' && m.phase === 'round_over',
+      2000,
+      'round_over state'
+    );
+    assert.strictEqual(roundOverState.winner, 'left');
+    assert.strictEqual(roundOverState.players.right.alive, false);
+    console.log('[PASS] match dash, shoot, hit, round_win, round_over');
+
+    // 6. Test rematch preserves scores
+    c1.clearMessages();
+    c1.send({ type: 'rematch' });
+    const rematchState = await c1.waitFor(
+      (m) => m.type === 'state' && m.phase === 'playing',
+      2000,
+      'rematch playing state'
+    );
+    assert.strictEqual(rematchState.scores.left, 1);
+    assert.strictEqual(rematchState.scores.right, 0);
+    assert.strictEqual(rematchState.players.left.hp, 5);
+    assert.strictEqual(rematchState.players.right.hp, 5);
+    assert.strictEqual(rematchState.players.right.alive, true);
+    console.log('[PASS] rematch preserved scores and reset players');
+
+    console.log('ALL TESTS PASSED');
+  } finally {
+    if (c1) c1.ws.close();
+    if (c2) c2.ws.close();
+    if (c3) c3.ws.close();
+    await srv.close();
+  }
+}
+
+run().catch((err) => {
+  console.error('TEST FAILED:', err);
+  process.exit(1);
+});

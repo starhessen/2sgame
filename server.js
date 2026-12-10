@@ -1,0 +1,266 @@
+'use strict';
+
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const express = require('express');
+const { WebSocketServer, WebSocket } = require('ws');
+const { GameEngine } = require('./game');
+
+const DEFAULT_PORT = 3000;
+const DEFAULT_HOST = '0.0.0.0';
+const TICK_MS = 1000 / 60;
+
+/**
+ * Detects the best LAN IPv4 address for PC 2 to connect to.
+ */
+function getLanIp() {
+  const interfaces = os.networkInterfaces();
+  const candidates = [];
+
+  for (const entries of Object.values(interfaces)) {
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      if (entry.family === 'IPv4' && !entry.internal && entry.address) {
+        candidates.push(entry.address);
+      }
+    }
+  }
+
+  const pref192 = candidates.find((ip) => ip.startsWith('192.168.'));
+  if (pref192) return pref192;
+
+  const pref10 = candidates.find((ip) => ip.startsWith('10.'));
+  if (pref10) return pref10;
+
+  const pref172 = candidates.find((ip) => {
+    const parts = ip.split('.').map(Number);
+    return parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31;
+  });
+  if (pref172) return pref172;
+
+  return candidates[0] || '127.0.0.1';
+}
+
+/**
+ * Creates the HTTP + WebSocket Cross-Screen Duel server.
+ */
+function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
+  const app = express();
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server });
+  const game = new GameEngine();
+
+  const clientsBySide = { left: null, right: null };
+  let tickTimer = null;
+  let lastTickTime = Date.now();
+
+  function getTakenSides() {
+    return {
+      left: Boolean(clientsBySide.left),
+      right: Boolean(clientsBySide.right)
+    };
+  }
+
+  function sendJson(ws, payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+
+  function broadcast(payload) {
+    const encoded = JSON.stringify(payload);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
+      }
+    }
+  }
+
+  function broadcastLobbyUpdate() {
+    broadcast(game.getLobbyUpdate(getTakenSides()));
+  }
+
+  function broadcastState() {
+    broadcast(game.getState());
+  }
+
+  app.get('/api/info', (_req, res) => {
+    const address = server.address();
+    const activePort = address && typeof address === 'object' ? address.port : port;
+    const lanIp = getLanIp();
+    res.json({
+      lanIp,
+      port: activePort,
+      url: `http://${lanIp}:${activePort}`
+    });
+  });
+
+  const publicDir = path.join(__dirname, 'public');
+  app.use(express.static(publicDir));
+
+  app.get('/', (_req, res) => {
+    const indexPath = path.join(publicDir, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      return res.sendFile(indexPath);
+    }
+    return res.status(200).type('html').send(
+      '<!doctype html><html><head><meta charset="utf-8"><title>Cross-Screen Duel</title></head>' +
+        '<body style="background:#0a0a12;color:#e6f7ff;font-family:sans-serif;padding:2rem;">' +
+        '<h1>Cross-Screen Duel Backend</h1>' +
+        '<p>Server ready. Waiting for frontend files in <code>/public</code>.</p>' +
+        '</body></html>'
+    );
+  });
+
+  wss.on('connection', (ws) => {
+    ws.side = null;
+    sendJson(ws, game.getLobbyUpdate(getTakenSides()));
+    if (game.phase !== 'lobby') {
+      sendJson(ws, game.getState());
+    }
+
+    ws.on('message', (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        sendJson(ws, { type: 'error', message: 'Invalid JSON' });
+        return;
+      }
+
+      if (!msg || typeof msg !== 'object') return;
+
+      switch (msg.type) {
+        case 'join': {
+          const side = msg.side;
+          if (side !== 'left' && side !== 'right') {
+            sendJson(ws, { type: 'error', message: 'Invalid side' });
+            return;
+          }
+          const holder = clientsBySide[side];
+          if (holder && holder !== ws) {
+            sendJson(ws, { type: 'error', message: 'Side already taken' });
+            return;
+          }
+          if (ws.side && ws.side !== side && clientsBySide[ws.side] === ws) {
+            clientsBySide[ws.side] = null;
+            game.clearInput(ws.side);
+          }
+          clientsBySide[side] = ws;
+          ws.side = side;
+          sendJson(ws, { type: 'joined', side });
+          broadcastLobbyUpdate();
+          break;
+        }
+        case 'input': {
+          if (ws.side) {
+            game.setInput(ws.side, msg.keys, msg.aimY);
+          }
+          break;
+        }
+        case 'config': {
+          game.setBezelGap(msg.bezelGap);
+          broadcastLobbyUpdate();
+          if (game.phase !== 'lobby') {
+            broadcastState();
+          }
+          break;
+        }
+        case 'start_calibration': {
+          game.startCalibration();
+          broadcastLobbyUpdate();
+          broadcastState();
+          break;
+        }
+        case 'start_match': {
+          game.startMatch(true);
+          broadcastLobbyUpdate();
+          broadcastState();
+          break;
+        }
+        case 'rematch': {
+          game.rematch();
+          broadcastLobbyUpdate();
+          broadcastState();
+          break;
+        }
+        default:
+          break;
+      }
+    });
+
+    ws.on('close', () => {
+      if (ws.side && clientsBySide[ws.side] === ws) {
+        clientsBySide[ws.side] = null;
+        game.clearInput(ws.side);
+        broadcastLobbyUpdate();
+      }
+    });
+  });
+
+  function stepLoop() {
+    const now = Date.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTickTime) / 1000));
+    lastTickTime = now;
+
+    if (game.phase === 'calibration' || game.phase === 'playing') {
+      const { events, lobbyChanged } = game.step(dt);
+      for (const ev of events) {
+        broadcast(ev);
+      }
+      if (lobbyChanged) {
+        broadcastLobbyUpdate();
+      }
+      broadcastState();
+    }
+  }
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      lastTickTime = Date.now();
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.removeListener('error', reject);
+        tickTimer = setInterval(stepLoop, TICK_MS);
+        const addr = server.address();
+        resolve({
+          port: addr && typeof addr === 'object' ? addr.port : port,
+          host,
+          lanIp: getLanIp()
+        });
+      });
+    });
+  }
+
+  function close() {
+    return new Promise((resolve) => {
+      if (tickTimer) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      for (const client of wss.clients) {
+        client.terminate();
+      }
+      wss.close(() => {
+        server.close(() => resolve());
+      });
+    });
+  }
+
+  return { app, server, wss, game, start, close, DEFAULT_PORT };
+}
+
+if (require.main === module) {
+  const instance = createServer();
+  instance.start().then(({ port, host, lanIp }) => {
+    console.log(`Cross-Screen Duel server listening on http://${host}:${port}`);
+    console.log(`LAN URL for PC 2: http://${lanIp}:${port}`);
+  }).catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { createServer, getLanIp, DEFAULT_PORT, DEFAULT_HOST };

@@ -398,11 +398,16 @@
           const who = msg.side === 'left' ? 'PC 1' : msg.side === 'right' ? 'PC 2' : '';
           if (msg.kind === 'wormhole') {
             showToast(`🌀 WURMLOCH! ${who} springt auf den Gegner-Screen!`, true);
+            if (window.SpaceParallax) window.SpaceParallax.recoil(0.9);
           } else if (msg.kind === 'emp') {
             showToast(`⚡ EMP! ${who} löscht alle Laser & verlangsamt Gegner!`, true);
+            if (window.SpaceParallax) window.SpaceParallax.recoil(0.8);
           } else if (msg.kind === 'megalaser') {
             showToast(`🔥 MEGA-LASER aktiviert (${who})!`, true);
           }
+        }
+        if (window.SpaceParallax && (msg.event === 'hit' || msg.event === 'round_win')) {
+          window.SpaceParallax.recoil(msg.event === 'round_win' ? 1.4 : 0.7);
         }
         if (msg.scores) {
           scores = { left: msg.scores.left || 0, right: msg.scores.right || 0 };
@@ -466,13 +471,13 @@
   function updateHudRoleBadge() {
     hudRoleBadge.classList.remove('is-left', 'is-right');
     if (mySide === 'left') {
-      hudRoleBadge.textContent = 'PC 1 · LINKS';
+      hudRoleBadge.textContent = 'REBEL · PC 1';
       hudRoleBadge.classList.add('is-left');
     } else if (mySide === 'right') {
-      hudRoleBadge.textContent = 'PC 2 · RECHTS';
+      hudRoleBadge.textContent = 'IMPERIAL · PC 2';
       hudRoleBadge.classList.add('is-right');
     } else {
-      hudRoleBadge.textContent = 'ZUSCHAUER';
+      hudRoleBadge.textContent = 'BEOBACHTER';
     }
   }
 
@@ -755,6 +760,9 @@
 
   window.addEventListener('resize', () => {
     renderer.resize();
+    if (window.SpaceParallax) {
+      window.SpaceParallax.resize();
+    }
   });
 
   // Side selection
@@ -973,7 +981,11 @@
     }
 
     const renderState = buildInterpolatedState(now);
-    renderer.render(renderState, dt, getViewSide(), now);
+    const viewSide = getViewSide();
+    if (window.SpaceParallax) {
+      window.SpaceParallax.update(renderState, dt, viewSide, now);
+    }
+    renderer.render(renderState, dt, viewSide, now);
 
     requestAnimationFrame(frame);
   }

@@ -98,6 +98,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
   });
 
   const publicDir = path.join(__dirname, 'public');
+  app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
   app.use(express.static(publicDir));
 
   app.get('/', (_req, res) => {

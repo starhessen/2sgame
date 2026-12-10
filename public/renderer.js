@@ -60,6 +60,8 @@
       this.shakeDuration = 0.22;
       this.shakeMagnitude = 0;
       this.damageEmitAcc = 0;
+      this.lastCameraSide = null;
+      this.camSwitchFlash = 0;
 
       this._buildShuttleSprites();
       this.resize();
@@ -413,7 +415,7 @@
       }
     }
 
-    handleEvent(ev, viewSide, bezelGap) {
+    handleEvent(ev, viewSide, bezelGap, ownSide = viewSide) {
       if (!ev || !ev.event) return;
       const wx = typeof ev.x === 'number' ? ev.x : 0.5;
       const wy = typeof ev.y === 'number' ? ev.y : 0.5;
@@ -456,7 +458,7 @@
             this._spawnParticles(wx, wy, isMega ? 9 : 6, '#3a3d42', 0.18, 0.62, isMega ? 14 : 10, 'smoke');
             this._spawnShockwave(wx, wy, hitColor, isMega ? 0.18 : 0.11, isMega ? 0.36 : 0.3);
           }
-          if (onThisScreen || ev.side === viewSide) {
+          if (onThisScreen || ev.side === ownSide) {
             this.triggerShake(isMega ? 18 : 13, isMega ? 0.28 : 0.22);
           } else {
             this.triggerShake(isMega ? 7 : 4, 0.14);
@@ -547,16 +549,27 @@
       this.dashGhosts = [];
       this.projectileTrails.clear();
       this.shakeTime = 0;
+      this.lastCameraSide = null;
+      this.camSwitchFlash = 0;
     }
 
-    render(state, dt, viewSide, nowMs) {
+    render(state, dt, viewSide, nowMs, ownSide = viewSide) {
       const ctx = this.ctx;
-      const side = viewSide === 'right' ? 'right' : 'left';
+      const cameraSide = viewSide === 'right' ? 'right' : 'left';
+      const localSide = ownSide === 'right' ? 'right' : 'left';
       const bezelGap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
       const phase = state ? state.phase : 'lobby';
       const timeSec = nowMs * 0.001;
 
-      this._updateEffects(dt, state, side, bezelGap);
+      if (this.lastCameraSide && this.lastCameraSide !== cameraSide && phase === 'playing') {
+        this.camSwitchFlash = 0.26;
+      }
+      this.lastCameraSide = cameraSide;
+      if (this.camSwitchFlash > 0) {
+        this.camSwitchFlash = Math.max(0, this.camSwitchFlash - dt);
+      }
+
+      this._updateEffects(dt, state, cameraSide, bezelGap);
 
       let shakeX = 0;
       let shakeY = 0;
@@ -572,30 +585,41 @@
       ctx.clearRect(0, 0, this.width, this.height);
       ctx.translate(shakeX, shakeY);
 
-      this._drawBackground(ctx, side);
+      this._drawBackground(ctx, cameraSide);
 
       if (phase === 'calibration') {
-        this._drawCalibrationGuides(ctx, side, bezelGap, timeSec);
+        this._drawCalibrationGuides(ctx, cameraSide, bezelGap, timeSec);
       }
 
       if (state) {
-        this._drawPowerups(ctx, state.powerups || [], side, bezelGap, timeSec);
-        this._drawDashGhosts(ctx, side, bezelGap);
-        this._drawProjectiles(ctx, state.projectiles || [], side, bezelGap);
+        this._drawPowerups(ctx, state.powerups || [], cameraSide, bezelGap, timeSec);
+        this._drawDashGhosts(ctx, cameraSide, bezelGap);
+        this._drawProjectiles(ctx, state.projectiles || [], cameraSide, bezelGap);
 
         if (phase !== 'calibration' && state.players) {
-          this._drawPlayer(ctx, 'left', state.players.left, side, bezelGap, timeSec);
-          this._drawPlayer(ctx, 'right', state.players.right, side, bezelGap, timeSec);
+          this._drawPlayer(ctx, 'left', state.players.left, cameraSide, bezelGap, timeSec, localSide);
+          this._drawPlayer(ctx, 'right', state.players.right, cameraSide, bezelGap, timeSec, localSide);
         }
       }
 
-      this._drawShockwaves(ctx, side, bezelGap);
-      this._drawParticles(ctx, side, bezelGap);
+      this._drawShockwaves(ctx, cameraSide, bezelGap);
+      this._drawParticles(ctx, cameraSide, bezelGap);
 
       ctx.restore();
 
       if (state && phase === 'playing' && state.players) {
-        this._drawEnemyMarker(ctx, state.players, side, bezelGap, timeSec);
+        this._drawEnemyMarker(ctx, state.players, cameraSide, bezelGap, timeSec, localSide);
+        if (cameraSide !== localSide) {
+          this._drawRemoteCamOverlay(ctx, state.players[localSide], cameraSide, timeSec);
+        }
+      }
+
+      if (this.camSwitchFlash > 0) {
+        const flashAlpha = (this.camSwitchFlash / 0.26) * 0.22;
+        ctx.save();
+        ctx.fillStyle = `rgba(217, 70, 239, ${flashAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.restore();
       }
     }
 
@@ -928,7 +952,7 @@
       ctx.restore();
     }
 
-    _drawPlayer(ctx, playerSide, player, viewSide, bezelGap, timeSec) {
+    _drawPlayer(ctx, playerSide, player, viewSide, bezelGap, timeSec, ownSide = viewSide) {
       if (!player || !player.alive) return;
 
       const pos = this.worldToScreen(player.x, player.y, viewSide, bezelGap);
@@ -943,7 +967,7 @@
       ctx.translate(pos.x, pos.y);
 
       // Subtle tactical aim line for own shuttle
-      if (playerSide === viewSide && typeof player.aimY === 'number') {
+      if (playerSide === ownSide && typeof player.aimY === 'number') {
         ctx.save();
         ctx.rotate(angle);
         ctx.beginPath();
@@ -1346,12 +1370,12 @@
       ctx.restore();
     }
 
-    _drawEnemyMarker(ctx, players, viewSide, bezelGap, timeSec) {
-      const enemySide = viewSide === 'left' ? 'right' : 'left';
+    _drawEnemyMarker(ctx, players, viewSide, bezelGap, timeSec, ownSide = viewSide) {
+      const enemySide = ownSide === 'left' ? 'right' : 'left';
       const enemy = players[enemySide];
       if (!enemy || !enemy.alive) return;
 
-      // Hide edge marker when the opponent is currently invading our screen via wormhole
+      // Hide edge marker when the opponent is currently visible on the active camera screen
       const enemyPos = this.worldToScreen(enemy.x, enemy.y, viewSide, bezelGap);
       if (enemyPos.x >= 0 && enemyPos.x <= this.width) return;
 
@@ -1510,6 +1534,61 @@
       }
 
       ctx.restore();
+      ctx.restore();
+    }
+
+    _drawRemoteCamOverlay(ctx, localPlayer, cameraSide, timeSec) {
+      const w = this.width;
+      const h = this.height;
+      const pad = 10;
+      const len = 26;
+      const pulse = 0.68 + 0.32 * Math.sin(timeSec * 6);
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(217, 70, 239, ${(0.72 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(pad, pad + len);
+      ctx.lineTo(pad, pad);
+      ctx.lineTo(pad + len, pad);
+      // Top-right
+      ctx.moveTo(w - pad - len, pad);
+      ctx.lineTo(w - pad, pad);
+      ctx.lineTo(w - pad, pad + len);
+      // Bottom-left
+      ctx.moveTo(pad, h - pad - len);
+      ctx.lineTo(pad, h - pad);
+      ctx.lineTo(pad + len, h - pad);
+      // Bottom-right
+      ctx.moveTo(w - pad - len, h - pad);
+      ctx.lineTo(w - pad, h - pad);
+      ctx.lineTo(w - pad, h - pad - len);
+      ctx.stroke();
+
+      const sectorLabel = cameraSide === 'right' ? 'PC 2 SEKTOR' : 'PC 1 SEKTOR';
+      const wormText = localPlayer && localPlayer.wormhole > 0
+        ? ` · ${localPlayer.wormhole.toFixed(1)}s`
+        : '';
+      const label = `REMOTE CAM // ${sectorLabel}${wormText}`;
+
+      ctx.font = '700 11px "Courier New", "Consolas", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const textW = ctx.measureText(label).width;
+      const pillW = textW + 20;
+      const pillH = 22;
+      const cx = w / 2;
+      const cy = 74;
+
+      ctx.fillStyle = 'rgba(10, 8, 16, 0.84)';
+      ctx.strokeStyle = 'rgba(217, 70, 239, 0.78)';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH);
+      ctx.strokeRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH);
+
+      ctx.fillStyle = '#f0abfc';
+      ctx.fillText(label, cx, cy + 0.5);
       ctx.restore();
     }
   }

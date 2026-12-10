@@ -79,6 +79,7 @@
 
   let mySide = null;
   let preferredSide = null;
+  let activeCameraSide = null;
   let takenSides = { left: false, right: false };
   let phase = 'lobby';
   let bezelGap = 0.06;
@@ -159,6 +160,29 @@
 
   function getViewSide() {
     return mySide || preferredSide || 'left';
+  }
+
+  function getCameraSide(state) {
+    const ownSide = getViewSide();
+    if (phase !== 'playing' || !mySide || !state || !state.players) {
+      activeCameraSide = ownSide;
+      return ownSide;
+    }
+    const me = state.players[mySide];
+    if (!me || !me.alive) {
+      activeCameraSide = ownSide;
+      return ownSide;
+    }
+
+    const gap = typeof state.bezelGap === 'number' ? state.bezelGap : bezelGap;
+    if (activeCameraSide === null) {
+      activeCameraSide = me.x > 1.0 + gap * 0.5 ? 'right' : 'left';
+    } else if (activeCameraSide === 'left' && me.x > 1.0 + gap * 0.65) {
+      activeCameraSide = 'right';
+    } else if (activeCameraSide === 'right' && me.x < 1.0 + gap * 0.35) {
+      activeCameraSide = 'left';
+    }
+    return activeCameraSide;
   }
 
   function showToast(message, isInfo = false) {
@@ -420,7 +444,7 @@
       }
 
       case 'event': {
-        renderer.handleEvent(msg, getViewSide(), bezelGap);
+        renderer.handleEvent(msg, activeCameraSide || getViewSide(), bezelGap, getViewSide());
         audio.play(msg.event, msg);
         if (msg.event === 'powerup') {
           const who = msg.side === 'left' ? 'PC 1' : msg.side === 'right' ? 'PC 2' : '';
@@ -1019,11 +1043,12 @@
     }
 
     const renderState = buildInterpolatedState(now);
-    const viewSide = getViewSide();
+    const ownSide = getViewSide();
+    const cameraSide = getCameraSide(renderState);
     if (window.SpaceParallax) {
-      window.SpaceParallax.update(renderState, dt, viewSide, now);
+      window.SpaceParallax.update(renderState, dt, cameraSide, now, ownSide);
     }
-    renderer.render(renderState, dt, viewSide, now);
+    renderer.render(renderState, dt, cameraSide, now, ownSide);
 
     requestAnimationFrame(frame);
   }

@@ -728,6 +728,7 @@ function createParallaxController() {
   let lowPowerMode = false;
   let staticRenderedSide = null;
   let staticRenderedGap = null;
+  let lastCamSide = null;
   const RENDER_INTERVAL_MS = 45; // ~22 FPS for slow-drifting space backdrop
 
   function resize() {
@@ -756,8 +757,9 @@ function createParallaxController() {
     recoilAmount = clamp(recoilAmount + strength, 0, 2.2);
   }
 
-  function stepScene(state, dt, viewSide, nowMs) {
+  function stepScene(state, dt, viewSide, nowMs, ownSide = viewSide, snapCamera = false) {
     const side = viewSide === 'right' ? 'right' : 'left';
+    const playerSide = ownSide === 'right' ? 'right' : 'left';
     const gap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
     const tSec = nowMs * 0.001;
 
@@ -769,7 +771,7 @@ function createParallaxController() {
     let velY = 0;
     let isDashing = false;
 
-    const localPlayer = state && state.players ? state.players[side] : null;
+    const localPlayer = state && state.players ? state.players[playerSide] : null;
     if (localPlayer && state.phase === 'playing') {
       const localScreenX = side === 'left'
         ? localPlayer.x
@@ -795,12 +797,21 @@ function createParallaxController() {
     const targetYaw = clamp(-normX * 0.055, -0.05, 0.05);
     const targetFov = isDashing ? 56 : 52;
 
-    const lerpFactor = clamp(dt * 7.5, 0.02, 0.35);
-    smoothX += (targetX - smoothX) * lerpFactor;
-    smoothY += (targetY - smoothY) * lerpFactor;
-    smoothRoll += (targetRoll - smoothRoll) * lerpFactor;
-    smoothPitch += (targetPitch - smoothPitch) * lerpFactor;
-    smoothYaw += (targetYaw - smoothYaw) * lerpFactor;
+    if (side !== lastCamSide || snapCamera) {
+      lastCamSide = side;
+      smoothX = targetX;
+      smoothY = targetY;
+      smoothRoll = targetRoll;
+      smoothPitch = targetPitch;
+      smoothYaw = targetYaw;
+    } else {
+      const lerpFactor = clamp(dt * 7.5, 0.02, 0.35);
+      smoothX += (targetX - smoothX) * lerpFactor;
+      smoothY += (targetY - smoothY) * lerpFactor;
+      smoothRoll += (targetRoll - smoothRoll) * lerpFactor;
+      smoothPitch += (targetPitch - smoothPitch) * lerpFactor;
+      smoothYaw += (targetYaw - smoothYaw) * lerpFactor;
+    }
     smoothFov += (targetFov - smoothFov) * clamp(dt * 10, 0.05, 0.45);
 
     camera.position.set(smoothX, smoothY, 20);
@@ -832,7 +843,7 @@ function createParallaxController() {
     renderer.render(scene, camera);
   }
 
-  function update(state, dt, viewSide, nowMs) {
+  function update(state, dt, viewSide, nowMs, ownSide = viewSide) {
     externalDriveActive = true;
     const now = nowMs || performance.now();
     const side = viewSide === 'right' ? 'right' : 'left';
@@ -843,7 +854,7 @@ function createParallaxController() {
       if (staticRenderedSide !== side || Math.abs((staticRenderedGap ?? -1) - gap) > 0.001) {
         staticRenderedSide = side;
         staticRenderedGap = gap;
-        stepScene(state, 0.016, side, now);
+        stepScene(state, 0.016, side, now, ownSide, true);
       }
       return;
     }
@@ -853,7 +864,7 @@ function createParallaxController() {
     lastRenderAt = now;
     const stepDt = clamp(accumDt, 0.001, 0.08);
     accumDt = 0;
-    stepScene(state, stepDt, side, now);
+    stepScene(state, stepDt, side, now, ownSide, false);
   }
 
   function idleLoop(nowMs) {

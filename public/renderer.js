@@ -33,8 +33,10 @@
 
   const MAX_AIM_ANGLE = 0.49;
   const TRAIL_MAX_POINTS = 10;
-  const MAX_PARTICLES = 120;
+  const MAX_PARTICLES = 160;
   const CULL_MARGIN_PX = 180;
+  const SPRITE_SIZE = 256;
+  const SPRITE_UNIT = 78;
 
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
@@ -46,7 +48,7 @@
       this.ctx = canvas.getContext('2d', { desynchronized: true }) || canvas.getContext('2d');
       this.width = window.innerWidth;
       this.height = window.innerHeight;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
       this.particles = [];
       this.shockwaves = [];
@@ -56,12 +58,314 @@
       this.shakeTime = 0;
       this.shakeDuration = 0.22;
       this.shakeMagnitude = 0;
+      this.damageEmitAcc = 0;
 
+      this._buildShuttleSprites();
       this.resize();
     }
 
+    _buildShuttleSprites() {
+      this.rebelSprite = this._renderRebelSprite();
+      this.imperialSprite = this._renderImperialSprite();
+    }
+
+    _renderRebelSprite() {
+      const c = document.createElement('canvas');
+      c.width = SPRITE_SIZE;
+      c.height = SPRITE_SIZE;
+      const ctx = c.getContext('2d');
+      const s = SPRITE_UNIT;
+
+      ctx.save();
+      ctx.translate(SPRITE_SIZE / 2, SPRITE_SIZE / 2);
+
+      // Subtle engine soot & hull shadow behind wings
+      for (const sign of [-1, 1]) {
+        // Brushed gunmetal wingtip laser cannon + cooling jacket
+        const barrelGrad = ctx.createLinearGradient(0, sign * s * 1.06 - 5, 0, sign * s * 1.06 + 5);
+        barrelGrad.addColorStop(0, '#9ba3ad');
+        barrelGrad.addColorStop(0.5, '#596069');
+        barrelGrad.addColorStop(1, '#262b30');
+        ctx.fillStyle = barrelGrad;
+        ctx.fillRect(s * 0.08, sign * s * 1.06 - s * 0.045, s * 0.8, s * 0.09);
+
+        // Cooling rings on barrel
+        ctx.fillStyle = '#2b3036';
+        ctx.fillRect(s * 0.24, sign * s * 1.06 - s * 0.055, s * 0.06, s * 0.11);
+        ctx.fillRect(s * 0.42, sign * s * 1.06 - s * 0.055, s * 0.06, s * 0.11);
+
+        // Flash suppressor tip
+        ctx.fillStyle = '#c43e29';
+        ctx.fillRect(s * 0.82, sign * s * 1.06 - s * 0.04, s * 0.1, s * 0.08);
+
+        // S-foil wing with directional studio shading
+        const wingGrad = ctx.createLinearGradient(0, -s * 1.15, 0, s * 1.15);
+        wingGrad.addColorStop(0, '#ede7db');
+        wingGrad.addColorStop(0.5, '#cec6b6');
+        wingGrad.addColorStop(1, '#787268');
+        ctx.fillStyle = wingGrad;
+        ctx.strokeStyle = '#33373d';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.34, sign * s * 0.24);
+        ctx.lineTo(s * 0.16, sign * s * 1.12);
+        ctx.lineTo(-s * 0.48, sign * s * 1.12);
+        ctx.lineTo(-s * 0.36, sign * s * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Wing panel seams
+        ctx.strokeStyle = 'rgba(40, 42, 46, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.04, sign * s * 0.32);
+        ctx.lineTo(-s * 0.16, sign * s * 1.08);
+        ctx.stroke();
+
+        // Weathered Rebel crimson squadron stripe
+        ctx.fillStyle = '#b93622';
+        ctx.beginPath();
+        ctx.moveTo(s * 0.14, sign * s * 0.44);
+        ctx.lineTo(s * 0.04, sign * s * 0.96);
+        ctx.lineTo(-s * 0.24, sign * s * 0.96);
+        ctx.lineTo(-s * 0.14, sign * s * 0.44);
+        ctx.closePath();
+        ctx.fill();
+
+        // Weathering scratch across stripe
+        ctx.strokeStyle = 'rgba(225, 218, 205, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.06, sign * s * 0.68);
+        ctx.lineTo(s * 0.02, sign * s * 0.72);
+        ctx.stroke();
+      }
+
+      // Twin cylindrical rear sublight nacelles with metallic gradient & carbon soot
+      for (const ey of [-s * 0.24, s * 0.24]) {
+        const podGrad = ctx.createLinearGradient(0, ey - s * 0.16, 0, ey + s * 0.16);
+        podGrad.addColorStop(0, '#8d949e');
+        podGrad.addColorStop(0.45, '#5b616b');
+        podGrad.addColorStop(1, '#262a30');
+        ctx.fillStyle = podGrad;
+        ctx.strokeStyle = '#1d2026';
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(-s * 1.02, ey - s * 0.15, s * 0.64, s * 0.3);
+        ctx.strokeRect(-s * 1.02, ey - s * 0.15, s * 0.64, s * 0.3);
+
+        // Exhaust nozzle ring & carbon soot
+        ctx.fillStyle = '#181a1f';
+        ctx.fillRect(-s * 1.04, ey - s * 0.12, s * 0.08, s * 0.24);
+        const soot = ctx.createLinearGradient(-s * 1.0, ey, -s * 0.55, ey);
+        soot.addColorStop(0, 'rgba(18, 16, 15, 0.55)');
+        soot.addColorStop(1, 'rgba(18, 16, 15, 0)');
+        ctx.fillStyle = soot;
+        ctx.fillRect(-s * 1.0, ey - s * 0.14, s * 0.45, s * 0.28);
+      }
+
+      // Cylindrical shaded main fuselage (top sunlit, bottom shaded)
+      const hullGrad = ctx.createLinearGradient(0, -s * 0.34, 0, s * 0.34);
+      hullGrad.addColorStop(0.0, '#f2ede3');
+      hullGrad.addColorStop(0.32, '#ded6c7');
+      hullGrad.addColorStop(0.68, '#b3aa9a');
+      hullGrad.addColorStop(1.0, '#5a554e');
+      ctx.fillStyle = hullGrad;
+      ctx.strokeStyle = '#2d3138';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.38, 0);
+      ctx.lineTo(s * 0.68, -s * 0.3);
+      ctx.lineTo(-s * 0.68, -s * 0.34);
+      ctx.lineTo(-s * 0.82, -s * 0.18);
+      ctx.lineTo(-s * 0.82, s * 0.18);
+      ctx.lineTo(-s * 0.68, s * 0.34);
+      ctx.lineTo(s * 0.68, s * 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Nose squadron marking + panel grooves
+      ctx.fillStyle = '#b93622';
+      ctx.fillRect(s * 0.82, -s * 0.08, s * 0.32, s * 0.16);
+      ctx.strokeStyle = 'rgba(42, 40, 38, 0.48)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.6, -s * 0.17);
+      ctx.lineTo(s * 0.58, -s * 0.17);
+      ctx.moveTo(-s * 0.6, s * 0.17);
+      ctx.lineTo(s * 0.58, s * 0.17);
+      ctx.moveTo(-s * 0.15, -s * 0.32);
+      ctx.lineTo(-s * 0.15, s * 0.32);
+      ctx.moveTo(-s * 0.48, -s * 0.32);
+      ctx.lineTo(-s * 0.48, s * 0.32);
+      ctx.stroke();
+
+      // Curved glass cockpit canopy with specular highlight & warm cockpit glow
+      const glassGrad = ctx.createLinearGradient(0, -s * 0.18, 0, s * 0.18);
+      glassGrad.addColorStop(0, '#3a4a5e');
+      glassGrad.addColorStop(0.4, '#18212c');
+      glassGrad.addColorStop(1, '#0b0f14');
+      ctx.fillStyle = glassGrad;
+      ctx.strokeStyle = '#5a6675';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.72, 0);
+      ctx.lineTo(s * 0.36, -s * 0.17);
+      ctx.lineTo(s * 0.02, -s * 0.16);
+      ctx.lineTo(s * 0.02, s * 0.16);
+      ctx.lineTo(s * 0.36, s * 0.17);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Specular glass streak + subtle warm interior reflection
+      ctx.fillStyle = 'rgba(255, 240, 200, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(s * 0.6, -s * 0.02);
+      ctx.lineTo(s * 0.35, -s * 0.11);
+      ctx.lineTo(s * 0.14, -s * 0.09);
+      ctx.lineTo(s * 0.44, -s * 0.01);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+      return c;
+    }
+
+    _renderImperialSprite() {
+      const c = document.createElement('canvas');
+      c.width = SPRITE_SIZE;
+      c.height = SPRITE_SIZE;
+      const ctx = c.getContext('2d');
+      const s = SPRITE_UNIT;
+
+      ctx.save();
+      ctx.translate(SPRITE_SIZE / 2, SPRITE_SIZE / 2);
+
+      // Swept-back metallic tri-wings + twin turbolaser barrels
+      for (const sign of [-1, 1]) {
+        const cannonGrad = ctx.createLinearGradient(0, sign * s * 0.88 - 4, 0, sign * s * 0.88 + 4);
+        cannonGrad.addColorStop(0, '#8d97a3');
+        cannonGrad.addColorStop(0.5, '#49525c');
+        cannonGrad.addColorStop(1, '#1f242b');
+        ctx.fillStyle = cannonGrad;
+        ctx.fillRect(-s * 0.12, sign * s * 0.88 - s * 0.04, s * 0.74, s * 0.08);
+        ctx.fillStyle = '#313a42';
+        ctx.fillRect(s * 0.56, sign * s * 0.88 - s * 0.04, s * 0.1, s * 0.08);
+
+        const wingGrad = ctx.createLinearGradient(0, -s * 1.28, 0, s * 1.28);
+        wingGrad.addColorStop(0, '#d8dfe6');
+        wingGrad.addColorStop(0.5, '#a8b2bd');
+        wingGrad.addColorStop(1, '#4c545e');
+        ctx.fillStyle = wingGrad;
+        ctx.strokeStyle = '#1f262e';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.14, sign * s * 0.24);
+        ctx.lineTo(-s * 0.34, sign * s * 1.28);
+        ctx.lineTo(-s * 0.88, sign * s * 1.18);
+        ctx.lineTo(-s * 0.56, sign * s * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Dark charcoal radiator/armor rib recessed into wing
+        ctx.fillStyle = '#252c36';
+        ctx.strokeStyle = 'rgba(200, 210, 222, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.15, sign * s * 0.42);
+        ctx.lineTo(-s * 0.42, sign * s * 1.12);
+        ctx.lineTo(-s * 0.66, sign * s * 1.07);
+        ctx.lineTo(-s * 0.4, sign * s * 0.42);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Faceted brushed-titanium wedge fuselage (lit upper facet vs shaded lower facet)
+      ctx.fillStyle = '#d3dae2';
+      ctx.strokeStyle = '#232a33';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.42, 0);
+      ctx.lineTo(s * 0.56, -s * 0.29);
+      ctx.lineTo(-s * 0.96, -s * 0.34);
+      ctx.lineTo(-s * 0.96, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#6c7580';
+      ctx.beginPath();
+      ctx.moveTo(s * 1.42, 0);
+      ctx.lineTo(-s * 0.96, 0);
+      ctx.lineTo(-s * 0.96, s * 0.34);
+      ctx.lineTo(s * 0.56, s * 0.29);
+      ctx.closePath();
+      ctx.fill();
+
+      // Outer hull stroke
+      ctx.beginPath();
+      ctx.moveTo(s * 1.42, 0);
+      ctx.lineTo(s * 0.56, -s * 0.29);
+      ctx.lineTo(-s * 0.96, -s * 0.34);
+      ctx.lineTo(-s * 0.96, s * 0.34);
+      ctx.lineTo(s * 0.56, s * 0.29);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Fine Imperial armor panel seams
+      ctx.strokeStyle = 'rgba(30, 36, 44, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.2, -s * 0.31);
+      ctx.lineTo(-s * 0.2, s * 0.31);
+      ctx.moveTo(-s * 0.58, -s * 0.32);
+      ctx.lineTo(-s * 0.58, s * 0.32);
+      ctx.moveTo(s * 0.22, -s * 0.28);
+      ctx.lineTo(s * 0.22, s * 0.28);
+      ctx.stroke();
+
+      // Soft cast shadow from tall central dorsal fin onto lower side
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.34)';
+      ctx.fillRect(-s * 0.92, s * 0.05, s * 1.4, s * 0.11);
+
+      // Central Lambda dorsal fin ridge with sunlit top edge
+      const finGrad = ctx.createLinearGradient(0, -s * 0.065, 0, s * 0.065);
+      finGrad.addColorStop(0, '#5a6370');
+      finGrad.addColorStop(0.5, '#2b323b');
+      finGrad.addColorStop(1, '#191d24');
+      ctx.fillStyle = finGrad;
+      ctx.strokeStyle = '#9aa4b0';
+      ctx.lineWidth = 1;
+      ctx.fillRect(-s * 0.95, -s * 0.065, s * 1.45, s * 0.13);
+      ctx.strokeRect(-s * 0.95, -s * 0.065, s * 1.45, s * 0.13);
+
+      // Narrow dark Imperial visor slit with optical green specular sheen
+      ctx.fillStyle = '#0c1210';
+      ctx.strokeStyle = '#47525e';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.06, 0);
+      ctx.lineTo(s * 0.68, -s * 0.16);
+      ctx.lineTo(s * 0.46, -s * 0.12);
+      ctx.lineTo(s * 0.72, 0);
+      ctx.lineTo(s * 0.46, s * 0.12);
+      ctx.lineTo(s * 0.68, s * 0.16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(120, 255, 160, 0.65)';
+      ctx.fillRect(s * 0.78, -s * 0.032, s * 0.17, s * 0.064);
+
+      ctx.restore();
+      return c;
+    }
+
     resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.canvas.width = Math.floor(this.width * this.dpr);
@@ -113,7 +417,8 @@
           if (onThisScreen) {
             const isMega = ev.kind === 'megalaser';
             const color = isMega ? COLORS.megalaser : ev.side === 'right' ? COLORS.right : COLORS.left;
-            this._spawnParticles(wx, wy, isMega ? 16 : 5, color, isMega ? 0.52 : 0.24, isMega ? 0.28 : 0.14, isMega ? 3.8 : 2.0);
+            this._spawnParticles(wx, wy, isMega ? 10 : 4, color, isMega ? 0.45 : 0.24, isMega ? 0.24 : 0.14, isMega ? 3.4 : 2.0, 'spark');
+            this._spawnParticles(wx, wy, isMega ? 6 : 2, '#fff5cc', 0.22, 0.14, isMega ? 6 : 3.5, 'fire');
             if (isMega) {
               this._spawnShockwave(wx, wy, COLORS.megalaser, 0.08, 0.2);
               this.triggerShake(7, 0.14);
@@ -128,7 +433,8 @@
               : ev.side === 'left'
                 ? COLORS.left
                 : COLORS.calibration;
-            this._spawnParticles(wx, wy, 10, color, 0.4, 0.24, 2.4);
+            this._spawnParticles(wx, wy, 9, color, 0.42, 0.24, 2.4, 'spark');
+            this._spawnParticles(wx, wy, 3, '#fff0c4', 0.18, 0.14, 4.0, 'fire');
             this._spawnShockwave(wx, wy, color, 0.05, 0.2);
           }
           break;
@@ -137,8 +443,9 @@
           const isMega = ev.kind === 'megalaser';
           const hitColor = isMega ? COLORS.megalaser : ev.side === 'right' ? COLORS.right : COLORS.left;
           if (onThisScreen) {
-            this._spawnParticles(wx, wy, isMega ? 34 : 24, hitColor, isMega ? 0.85 : 0.65, isMega ? 0.48 : 0.4, isMega ? 4.4 : 3.4);
-            this._spawnParticles(wx, wy, isMega ? 14 : 12, COLORS.amber, 0.52, 0.28, 2.5);
+            this._spawnParticles(wx, wy, isMega ? 18 : 14, hitColor, isMega ? 0.85 : 0.65, isMega ? 0.44 : 0.35, 3.2, 'spark');
+            this._spawnParticles(wx, wy, isMega ? 12 : 8, '#ff9a2e', 0.32, 0.34, isMega ? 11 : 8, 'fire');
+            this._spawnParticles(wx, wy, isMega ? 9 : 6, '#3a3d42', 0.18, 0.62, isMega ? 14 : 10, 'smoke');
             this._spawnShockwave(wx, wy, hitColor, isMega ? 0.18 : 0.11, isMega ? 0.36 : 0.3);
           }
           if (onThisScreen || ev.side === viewSide) {
@@ -151,7 +458,7 @@
         case 'dash': {
           if (onThisScreen) {
             const color = ev.side === 'right' ? COLORS.right : COLORS.left;
-            this._spawnParticles(wx, wy, 12, color, 0.36, 0.24, 2.6);
+            this._spawnParticles(wx, wy, 10, color, 0.38, 0.22, 2.5, 'spark');
             this._spawnShockwave(wx, wy, color, 0.07, 0.22);
           }
           break;
@@ -161,27 +468,30 @@
           const isEmp = ev.kind === 'emp';
           if (isEmp) {
             this._spawnShockwave(wx, wy, COLORS.emp, 0.45, 0.45);
-            this._spawnParticles(wx, wy, 26, COLORS.emp, 0.72, 0.42, 3.2);
+            this._spawnParticles(wx, wy, 22, COLORS.emp, 0.72, 0.4, 3.0, 'spark');
             this.triggerShake(8, 0.18);
           } else if (isWormhole) {
             if (onThisScreen) {
               this._spawnShockwave(wx, wy, COLORS.wormhole, 0.18, 0.38);
               this._spawnShockwave(wx, wy, COLORS.left, 0.11, 0.28);
-              this._spawnParticles(wx, wy, 24, COLORS.wormhole, 0.56, 0.42, 3.2);
+              this._spawnParticles(wx, wy, 20, COLORS.wormhole, 0.56, 0.4, 3.0, 'spark');
               this.triggerShake(7, 0.16);
             }
           } else if (onThisScreen) {
             const color = COLORS[ev.kind] || COLORS.heal;
-            this._spawnParticles(wx, wy, 16, color, 0.46, 0.36, 2.8);
+            this._spawnParticles(wx, wy, 14, color, 0.46, 0.32, 2.8, 'spark');
             this._spawnShockwave(wx, wy, color, 0.095, 0.32);
           }
           break;
         }
         case 'round_win': {
           const winColor = ev.winner === 'right' ? COLORS.right : COLORS.left;
-          this._spawnParticles(wx, wy, 52, winColor, 0.85, 0.72, 4.0);
-          this._spawnParticles(wx, wy, 28, COLORS.amber, 0.65, 0.58, 3.2);
-          this._spawnShockwave(wx, wy, winColor, 0.22, 0.52);
+          this._spawnParticles(wx, wy, 28, '#ffb84d', 0.92, 0.58, 3.8, 'spark');
+          this._spawnParticles(wx, wy, 18, winColor, 0.78, 0.52, 3.2, 'spark');
+          this._spawnParticles(wx, wy, 20, '#ff8224', 0.42, 0.52, 13, 'fire');
+          this._spawnParticles(wx, wy, 14, '#2f3238', 0.22, 0.95, 16, 'smoke');
+          this._spawnShockwave(wx, wy, '#ffd180', 0.24, 0.54);
+          this._spawnShockwave(wx, wy, winColor, 0.16, 0.38);
           this.triggerShake(16, 0.34);
           break;
         }
@@ -190,7 +500,7 @@
       }
     }
 
-    _spawnParticles(wx, wy, count, color, speed, life, size) {
+    _spawnParticles(wx, wy, count, color, speed, life, size, kind = 'spark') {
       for (let i = 0; i < count; i += 1) {
         const angle = Math.random() * Math.PI * 2;
         const mag = speed * (0.25 + Math.random() * 0.85);
@@ -202,7 +512,8 @@
           life: life * (0.65 + Math.random() * 0.5),
           maxLife: life,
           color,
-          size: size * (0.65 + Math.random() * 0.7)
+          size: size * (0.65 + Math.random() * 0.7),
+          kind
         });
       }
       if (this.particles.length > MAX_PARTICLES) {
@@ -236,9 +547,8 @@
       const phase = state ? state.phase : 'lobby';
       const timeSec = nowMs * 0.001;
 
-      this._updateEffects(dt, state);
+      this._updateEffects(dt, state, side, bezelGap);
 
-      // Screen shake offset
       let shakeX = 0;
       let shakeY = 0;
       if (this.shakeTime > 0) {
@@ -250,7 +560,6 @@
       }
 
       ctx.save();
-      // Clear transparently so the Three.js 3D space scene shows underneath
       ctx.clearRect(0, 0, this.width, this.height);
       ctx.translate(shakeX, shakeY);
 
@@ -281,7 +590,7 @@
       }
     }
 
-    _updateEffects(dt, state) {
+    _updateEffects(dt, state, viewSide, bezelGap) {
       for (let i = this.particles.length - 1; i >= 0; i -= 1) {
         const p = this.particles[i];
         p.life -= dt;
@@ -291,8 +600,9 @@
         }
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vx *= 0.94;
-        p.vy *= 0.94;
+        const drag = p.kind === 'smoke' ? 0.91 : 0.95;
+        p.vx *= drag;
+        p.vy *= drag;
       }
 
       for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
@@ -304,22 +614,41 @@
       }
 
       if (state && state.players && state.phase === 'playing') {
+        this.damageEmitAcc += dt;
+        const emitDamage = this.damageEmitAcc >= 0.08;
+        if (emitDamage) this.damageEmitAcc = 0;
+
         for (const pSide of ['left', 'right']) {
           const player = state.players[pSide];
-          if (player && player.alive && player.dashActive) {
+          if (!player || !player.alive) continue;
+
+          if (player.dashActive) {
             this.dashGhosts.push({
               side: pSide,
               x: player.x,
               y: player.y,
               vy: player.vy || 0,
+              facing: player.facing,
               radius: player.radius,
               aimY: player.aimY,
               age: 0,
               duration: 0.18
             });
           }
+
+          // Realistic battle damage smoke & sparks when hull HP <= 2
+          if (emitDamage && player.hp <= 2) {
+            const pos = this.worldToScreen(player.x, player.y, viewSide, bezelGap);
+            if (this.isScreenPointVisible(pos.x, pos.y, 120)) {
+              this._spawnParticles(player.x, player.y, 1, '#32353b', 0.08, 0.52, 7.5, 'smoke');
+              if (Math.random() > 0.45) {
+                this._spawnParticles(player.x, player.y, 1, '#ff9a2e', 0.24, 0.2, 2.2, 'spark');
+              }
+            }
+          }
         }
       }
+
       for (let i = this.dashGhosts.length - 1; i >= 0; i -= 1) {
         const g = this.dashGhosts[i];
         g.age += dt;
@@ -369,7 +698,7 @@
       const inward = side === 'left' ? -1 : 1;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(242, 169, 0, 0.22)';
+      ctx.strokeStyle = 'rgba(242, 169, 0, 0.2)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(edgeX, 0);
@@ -391,22 +720,18 @@
       const len = 18;
 
       ctx.save();
-      ctx.strokeStyle = 'rgba(242, 169, 0, 0.2)';
+      ctx.strokeStyle = 'rgba(242, 169, 0, 0.18)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      // Top-left
       ctx.moveTo(pad, pad + len);
       ctx.lineTo(pad, pad);
       ctx.lineTo(pad + len, pad);
-      // Top-right
       ctx.moveTo(w - pad - len, pad);
       ctx.lineTo(w - pad, pad);
       ctx.lineTo(w - pad, pad + len);
-      // Bottom-left
       ctx.moveTo(pad, h - pad - len);
       ctx.lineTo(pad, h - pad);
       ctx.lineTo(pad + len, h - pad);
-      // Bottom-right
       ctx.moveTo(w - pad - len, h - pad);
       ctx.lineTo(w - pad, h - pad);
       ctx.lineTo(w - pad, h - pad - len);
@@ -481,7 +806,6 @@
     _traceShuttleSilhouette(ctx, playerSide, size) {
       ctx.beginPath();
       if (playerSide === 'left') {
-        // Rebel Assault Shuttle silhouette
         ctx.moveTo(size * 1.38, 0);
         ctx.lineTo(size * 0.45, -size * 0.3);
         ctx.lineTo(size * 0.22, -size * 1.12);
@@ -494,7 +818,6 @@
         ctx.lineTo(size * 0.22, size * 1.12);
         ctx.lineTo(size * 0.45, size * 0.3);
       } else {
-        // Imperial Lambda-Class Tri-Wing Shuttle silhouette
         ctx.moveTo(size * 1.42, 0);
         ctx.lineTo(size * 0.55, -size * 0.26);
         ctx.lineTo(-size * 0.32, -size * 1.28);
@@ -516,7 +839,7 @@
         const pos = this.worldToScreen(g.x, g.y, viewSide, bezelGap);
         if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
 
-        const alpha = (1 - g.age / g.duration) * 0.38;
+        const alpha = (1 - g.age / g.duration) * 0.35;
         const color = g.side === 'right' ? COLORS.right : COLORS.left;
         const size = g.radius * unitScale;
         const angle = this._getPlayerAngle(g.side, g);
@@ -528,243 +851,72 @@
         ctx.scale(1, bankScale);
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.6;
         this._traceShuttleSilhouette(ctx, g.side, size);
         ctx.stroke();
         ctx.restore();
       }
     }
 
-    _drawRebelShuttle(ctx, size, player, timeSec) {
+    _drawThrusterPlume(ctx, playerSide, size, player, timeSec) {
       const speedMag = Math.hypot(player.vx || 0, player.vy || 0);
-      const flameLen = (player.dashActive ? 1.4 : 0.45 + Math.min(0.55, speedMag)) * size;
-      const flicker = 0.84 + 0.28 * Math.sin(timeSec * 46);
+      const flameLen = (player.dashActive ? 1.5 : 0.45 + Math.min(0.6, speedMag)) * size;
+      const flicker = 0.86 + 0.24 * Math.sin(timeSec * 48);
 
-      // Twin sublight engine plumes (layered glow, zero shadowBlur)
-      for (const ey of [-size * 0.24, size * 0.24]) {
-        ctx.fillStyle = 'rgba(255, 140, 26, 0.32)';
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      if (playerSide === 'left') {
+        for (const ey of [-size * 0.24, size * 0.24]) {
+          // Outer soft plasma glow
+          ctx.fillStyle = player.dashActive ? 'rgba(255, 220, 150, 0.48)' : 'rgba(255, 130, 30, 0.36)';
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.94, ey - size * 0.21);
+          ctx.lineTo(-size * 0.94 - flameLen * 1.25 * flicker, ey);
+          ctx.lineTo(-size * 0.94, ey + size * 0.21);
+          ctx.closePath();
+          ctx.fill();
+
+          // Inner Mach core
+          ctx.fillStyle = player.dashActive ? '#ffffff' : '#ffb84d';
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.96, ey - size * 0.11);
+          ctx.lineTo(-size * 0.96 - flameLen * 0.88 * flicker, ey);
+          ctx.lineTo(-size * 0.96, ey + size * 0.11);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fff9e6';
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.97, ey - size * 0.05);
+          ctx.lineTo(-size * 0.97 - flameLen * 0.45 * flicker, ey);
+          ctx.lineTo(-size * 0.97, ey + size * 0.05);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        // Wide Imperial ion engine flare
+        ctx.fillStyle = player.dashActive ? 'rgba(180, 240, 255, 0.52)' : 'rgba(85, 195, 255, 0.34)';
         ctx.beginPath();
-        ctx.moveTo(-size * 0.94, ey - size * 0.2);
-        ctx.lineTo(-size * 0.94 - flameLen * 1.2 * flicker, ey);
-        ctx.lineTo(-size * 0.94, ey + size * 0.2);
+        ctx.moveTo(-size * 0.96, -size * 0.36);
+        ctx.lineTo(-size * 0.96 - flameLen * 1.25 * flicker, 0);
+        ctx.lineTo(-size * 0.96, size * 0.36);
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = player.dashActive ? '#ffffff' : '#ff9a2e';
+        ctx.fillStyle = player.dashActive ? '#ffffff' : '#8cd8ff';
         ctx.beginPath();
-        ctx.moveTo(-size * 0.96, ey - size * 0.12);
-        ctx.lineTo(-size * 0.96 - flameLen * flicker, ey);
-        ctx.lineTo(-size * 0.96, ey + size * 0.12);
+        ctx.moveTo(-size * 0.98, -size * 0.22);
+        ctx.lineTo(-size * 0.98 - flameLen * 0.85 * flicker, 0);
+        ctx.lineTo(-size * 0.98, size * 0.22);
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = '#fff5cc';
-        ctx.beginPath();
-        ctx.moveTo(-size * 0.96, ey - size * 0.05);
-        ctx.lineTo(-size * 0.96 - flameLen * 0.52 * flicker, ey);
-        ctx.lineTo(-size * 0.96, ey + size * 0.05);
-        ctx.closePath();
-        ctx.fill();
+        ctx.fillStyle = '#effaff';
+        ctx.fillRect(-size * 1.03, -size * 0.2, size * 0.09, size * 0.4);
       }
 
-      // Swept S-foil stabilizer wings + forward laser cannons
-      for (const sign of [-1, 1]) {
-        // Wing laser barrel
-        ctx.fillStyle = '#6f7782';
-        ctx.fillRect(size * 0.12, sign * size * 1.06 - size * 0.045, size * 0.72, size * 0.09);
-        ctx.fillStyle = COLORS.left;
-        ctx.fillRect(size * 0.78, sign * size * 1.06 - size * 0.045, size * 0.12, size * 0.09);
-
-        // Main S-foil wing
-        ctx.fillStyle = COLORS.leftHull;
-        ctx.strokeStyle = '#3c434d';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(size * 0.34, sign * size * 0.24);
-        ctx.lineTo(size * 0.16, sign * size * 1.12);
-        ctx.lineTo(-size * 0.48, sign * size * 1.12);
-        ctx.lineTo(-size * 0.36, sign * size * 0.24);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Rebel crimson squadron stripe
-        ctx.fillStyle = COLORS.leftStripe;
-        ctx.beginPath();
-        ctx.moveTo(size * 0.14, sign * size * 0.44);
-        ctx.lineTo(size * 0.04, sign * size * 0.96);
-        ctx.lineTo(-size * 0.24, sign * size * 0.96);
-        ctx.lineTo(-size * 0.14, sign * size * 0.44);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Twin cylindrical engine pods
-      ctx.fillStyle = '#5c636e';
-      ctx.strokeStyle = '#2b3038';
-      ctx.lineWidth = 1.2;
-      for (const ey of [-size * 0.24, size * 0.24]) {
-        ctx.fillRect(-size * 1.0, ey - size * 0.15, size * 0.62, size * 0.3);
-        ctx.strokeRect(-size * 1.0, ey - size * 0.15, size * 0.62, size * 0.3);
-      }
-
-      // Elongated ceramic-white main hull
-      ctx.fillStyle = COLORS.leftHull;
-      ctx.strokeStyle = '#3c434d';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(size * 1.38, 0);
-      ctx.lineTo(size * 0.68, -size * 0.3);
-      ctx.lineTo(-size * 0.68, -size * 0.34);
-      ctx.lineTo(-size * 0.82, -size * 0.18);
-      ctx.lineTo(-size * 0.82, size * 0.18);
-      ctx.lineTo(-size * 0.68, size * 0.34);
-      ctx.lineTo(size * 0.68, size * 0.3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Panel seam & nose stripe
-      ctx.fillStyle = COLORS.leftStripe;
-      ctx.fillRect(size * 0.84, -size * 0.08, size * 0.32, size * 0.16);
-      ctx.strokeStyle = COLORS.leftShade;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(-size * 0.55, -size * 0.18);
-      ctx.lineTo(size * 0.55, -size * 0.18);
-      ctx.moveTo(-size * 0.55, size * 0.18);
-      ctx.lineTo(size * 0.55, size * 0.18);
-      ctx.stroke();
-
-      // Recessed beveled cockpit canopy with warm amber glint
-      ctx.fillStyle = '#18202b';
-      ctx.strokeStyle = '#475261';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(size * 0.72, 0);
-      ctx.lineTo(size * 0.36, -size * 0.17);
-      ctx.lineTo(size * 0.02, -size * 0.16);
-      ctx.lineTo(size * 0.02, size * 0.16);
-      ctx.lineTo(size * 0.36, size * 0.17);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(242, 169, 0, 0.72)';
-      ctx.beginPath();
-      ctx.moveTo(size * 0.62, 0);
-      ctx.lineTo(size * 0.34, -size * 0.08);
-      ctx.lineTo(size * 0.2, -size * 0.07);
-      ctx.lineTo(size * 0.45, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    _drawImperialShuttle(ctx, size, player, timeSec) {
-      const speedMag = Math.hypot(player.vx || 0, player.vy || 0);
-      const flameLen = (player.dashActive ? 1.35 : 0.4 + Math.min(0.5, speedMag)) * size;
-      const flicker = 0.85 + 0.25 * Math.sin(timeSec * 42);
-
-      // Wide pale-blue rear ion engine glow (layered, zero shadowBlur)
-      ctx.fillStyle = 'rgba(92, 200, 255, 0.28)';
-      ctx.beginPath();
-      ctx.moveTo(-size * 0.96, -size * 0.38);
-      ctx.lineTo(-size * 0.96 - flameLen * 1.2 * flicker, 0);
-      ctx.lineTo(-size * 0.96, size * 0.38);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = player.dashActive ? '#ffffff' : '#6bc8ff';
-      ctx.beginPath();
-      ctx.moveTo(-size * 0.98, -size * 0.28);
-      ctx.lineTo(-size * 0.98 - flameLen * flicker, 0);
-      ctx.lineTo(-size * 0.98, size * 0.28);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#e8f8ff';
-      ctx.fillRect(-size * 1.03, -size * 0.22, size * 0.1, size * 0.44);
-
-      // Swept-back Lambda stabilizer wings
-      for (const sign of [-1, 1]) {
-        // Wingtip turbolaser cannon
-        ctx.fillStyle = '#4e5866';
-        ctx.fillRect(-size * 0.12, sign * size * 0.88 - size * 0.04, size * 0.72, size * 0.08);
-        ctx.fillStyle = COLORS.right;
-        ctx.fillRect(size * 0.56, sign * size * 0.88 - size * 0.04, size * 0.1, size * 0.08);
-
-        ctx.fillStyle = '#b4bdc7';
-        ctx.strokeStyle = COLORS.rightDark;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(size * 0.14, sign * size * 0.24);
-        ctx.lineTo(-size * 0.34, sign * size * 1.28);
-        ctx.lineTo(-size * 0.88, sign * size * 1.18);
-        ctx.lineTo(-size * 0.56, sign * size * 0.24);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Dark gunmetal wing armor rib
-        ctx.fillStyle = COLORS.rightDark;
-        ctx.beginPath();
-        ctx.moveTo(-size * 0.15, sign * size * 0.42);
-        ctx.lineTo(-size * 0.42, sign * size * 1.12);
-        ctx.lineTo(-size * 0.66, sign * size * 1.07);
-        ctx.lineTo(-size * 0.4, sign * size * 0.42);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Angular Imperial wedge nose & fuselage
-      ctx.fillStyle = COLORS.rightHull;
-      ctx.strokeStyle = COLORS.rightDark;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(size * 1.42, 0);
-      ctx.lineTo(size * 0.56, -size * 0.29);
-      ctx.lineTo(-size * 0.96, -size * 0.34);
-      ctx.lineTo(-size * 0.96, size * 0.34);
-      ctx.lineTo(size * 0.56, size * 0.29);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Side armor bevel shading
-      ctx.fillStyle = COLORS.rightShade;
-      ctx.beginPath();
-      ctx.moveTo(size * 0.55, size * 0.16);
-      ctx.lineTo(-size * 0.9, size * 0.2);
-      ctx.lineTo(-size * 0.9, size * 0.31);
-      ctx.lineTo(size * 0.52, size * 0.26);
-      ctx.closePath();
-      ctx.fill();
-
-      // Central Lambda dorsal fin ridge
-      ctx.fillStyle = COLORS.rightDark;
-      ctx.strokeStyle = '#8b95a3';
-      ctx.lineWidth = 1;
-      ctx.fillRect(-size * 0.95, -size * 0.065, size * 1.45, size * 0.13);
-      ctx.strokeRect(-size * 0.95, -size * 0.065, size * 1.45, size * 0.13);
-
-      // Narrow Imperial cockpit visor slit
-      ctx.fillStyle = '#0e1512';
-      ctx.strokeStyle = '#47525e';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(size * 1.06, 0);
-      ctx.lineTo(size * 0.68, -size * 0.16);
-      ctx.lineTo(size * 0.46, -size * 0.12);
-      ctx.lineTo(size * 0.72, 0);
-      ctx.lineTo(size * 0.46, size * 0.12);
-      ctx.lineTo(size * 0.68, size * 0.16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Phosphor green sensor glint
-      ctx.fillStyle = 'rgba(56, 255, 98, 0.78)';
-      ctx.fillRect(size * 0.78, -size * 0.035, size * 0.16, size * 0.07);
+      ctx.restore();
     }
 
     _drawPlayer(ctx, playerSide, player, viewSide, bezelGap, timeSec) {
@@ -775,7 +927,6 @@
 
       const unitScale = Math.min(this.width, this.height);
       const size = player.radius * unitScale;
-      const color = playerSide === 'right' ? COLORS.right : COLORS.left;
       const angle = this._getPlayerAngle(playerSide, player);
       const bankScale = clamp(1 - Math.abs(player.vy || 0) * 0.22, 0.78, 1);
 
@@ -789,16 +940,16 @@
         ctx.beginPath();
         ctx.setLineDash([5, 7]);
         ctx.strokeStyle = playerSide === 'right'
-          ? 'rgba(56, 255, 98, 0.34)'
-          : 'rgba(255, 65, 38, 0.34)';
-        ctx.lineWidth = 1.4;
+          ? 'rgba(56, 255, 98, 0.32)'
+          : 'rgba(255, 65, 38, 0.32)';
+        ctx.lineWidth = 1.3;
         ctx.moveTo(size * 1.55, 0);
         ctx.lineTo(size * 5.6, 0);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Power-up indicator rings (rapidFire / tripleShot)
+      // Power-up indicator rings
       if (player.rapidFire > 0) {
         ctx.save();
         ctx.strokeStyle = COLORS.rapid;
@@ -876,47 +1027,41 @@
         ctx.restore();
       }
 
-      // Deflector Shield Aura (layered glow, zero shadowBlur)
-      if (player.shield > 0) {
-        const pulse = 1 + 0.05 * Math.sin(timeSec * 8);
-        const shieldR = size * 1.65 * pulse;
-        ctx.save();
-        ctx.beginPath();
-        for (let i = 0; i < 6; i += 1) {
-          const a = (i / 6) * Math.PI * 2 + timeSec * 0.85;
-          const hx = Math.cos(a) * shieldR;
-          const hy = Math.sin(a) * shieldR;
-          if (i === 0) ctx.moveTo(hx, hy);
-          else ctx.lineTo(hx, hy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(92, 200, 255, 0.11)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(92, 200, 255, 0.28)';
-        ctx.lineWidth = 7;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(92, 200, 255, 0.92)';
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Orient & bank shuttle
+      // Orient & bank shuttle + draw additive plasma thrusters + cached studio-lit sprite
+      ctx.save();
       ctx.rotate(angle);
       ctx.scale(1, bankScale);
 
-      if (playerSide === 'left') {
-        this._drawRebelShuttle(ctx, size, player, timeSec);
-      } else {
-        this._drawImperialShuttle(ctx, size, player, timeSec);
-      }
+      this._drawThrusterPlume(ctx, playerSide, size, player, timeSec);
 
-      // Hull critical damage flicker sparks when HP <= 2
-      if (player.hp <= 2 && Math.sin(timeSec * 28) > 0.35) {
-        ctx.fillStyle = COLORS.amber;
-        ctx.fillRect(-size * 0.28, -size * 0.35, 3, 3);
-        ctx.fillStyle = color;
-        ctx.fillRect(size * 0.15, size * 0.28, 3, 3);
+      const sprite = playerSide === 'left' ? this.rebelSprite : this.imperialSprite;
+      const drawDim = (size / SPRITE_UNIT) * SPRITE_SIZE;
+      ctx.drawImage(sprite, -drawDim / 2, -drawDim / 2, drawDim, drawDim);
+      ctx.restore();
+
+      // Realistic curved Fresnel deflector shield bubble
+      if (player.shield > 0) {
+        const pulse = 1 + 0.04 * Math.sin(timeSec * 8);
+        const shieldR = size * 1.66 * pulse;
+        ctx.save();
+        const grad = ctx.createRadialGradient(0, 0, shieldR * 0.45, 0, 0, shieldR);
+        grad.addColorStop(0, 'rgba(92, 200, 255, 0)');
+        grad.addColorStop(0.76, 'rgba(92, 200, 255, 0.12)');
+        grad.addColorStop(0.95, 'rgba(130, 225, 255, 0.48)');
+        grad.addColorStop(1, 'rgba(200, 245, 255, 0.05)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Specular refraction arc
+        ctx.strokeStyle = 'rgba(205, 245, 255, 0.72)';
+        ctx.lineWidth = 1.6;
+        const arcStart = timeSec * 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, shieldR * 0.94, arcStart, arcStart + 1.1);
+        ctx.stroke();
+        ctx.restore();
       }
 
       ctx.restore();
@@ -968,75 +1113,84 @@
         const rad = Math.max(4, proj.radius * unitScale);
 
         ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Fading blaster streak trail (no shadowBlur per segment for high FPS)
+        // Fading optical trail
         for (let i = 1; i < screenPts.length; i += 1) {
           const p0 = screenPts[i - 1];
           const p1 = screenPts[i];
           const t = i / (screenPts.length - 1);
 
           ctx.strokeStyle = color;
-          ctx.globalAlpha = t * (isMega ? 0.85 : 0.72);
-          ctx.lineWidth = Math.max(2, rad * (isMega ? 1.75 : 1.2) * t);
+          ctx.globalAlpha = t * (isMega ? 0.65 : 0.45);
+          ctx.lineWidth = Math.max(2, rad * (isMega ? 1.85 : 1.25) * t);
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
 
           ctx.strokeStyle = core;
-          ctx.globalAlpha = t * 0.85;
-          ctx.lineWidth = Math.max(1, rad * (isMega ? 0.72 : 0.42) * t);
+          ctx.globalAlpha = t * 0.6;
+          ctx.lineWidth = Math.max(1, rad * (isMega ? 0.68 : 0.36) * t);
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
         }
 
-        // Classic rotoscoped Star Wars blaster bolt / Turbolaser / Homing missile
         const boltAngle = Math.atan2(proj.vy || 0, proj.vx || 1);
-        const boltLen = isMega ? rad * 3.6 : isCalib ? rad * 2.8 : rad * 3.1;
+        const boltLen = isMega ? rad * 4.0 : isCalib ? rad * 2.8 : rad * 3.4;
         ctx.globalAlpha = 1;
         ctx.translate(head.x, head.y);
         ctx.rotate(boltAngle);
 
         if (isHoming) {
+          // Metallic micro-torpedo body + bright exhaust flare
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.fillStyle = '#c4ccd4';
+          ctx.beginPath();
+          ctx.moveTo(rad * 1.8, 0);
+          ctx.lineTo(-rad * 0.6, -rad * 0.62);
+          ctx.lineTo(-rad * 1.1, 0);
+          ctx.lineTo(-rad * 0.6, rad * 0.62);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.globalCompositeOperation = 'lighter';
           ctx.fillStyle = color;
           ctx.beginPath();
-          ctx.moveTo(rad * 1.6, 0);
-          ctx.lineTo(0, -rad * 0.95);
-          ctx.lineTo(-rad * 1.2, 0);
-          ctx.lineTo(0, rad * 0.95);
-          ctx.closePath();
+          ctx.arc(-rad * 1.15, 0, rad * 0.72, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillStyle = COLORS.white;
           ctx.beginPath();
-          ctx.arc(0, 0, rad * 0.45, 0, Math.PI * 2);
+          ctx.arc(-rad * 1.05, 0, rad * 0.34, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Layered rotoscoped blaster bolt (zero shadowBlur)
-          ctx.globalAlpha = 0.28;
+          // Multi-pass optical-printer plasma bloom + razor-sharp white-hot core
+          ctx.globalAlpha = 0.22;
           ctx.strokeStyle = color;
-          ctx.lineWidth = rad * (isMega ? 3.2 : 2.5);
+          ctx.lineWidth = rad * (isMega ? 4.2 : 3.4);
           ctx.beginPath();
-          ctx.moveTo(-boltLen * 1.05, 0);
-          ctx.lineTo(rad * 0.5, 0);
+          ctx.moveTo(-boltLen * 1.12, 0);
+          ctx.lineTo(rad * 0.55, 0);
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.62;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = rad * (isMega ? 2.2 : 1.7);
+          ctx.beginPath();
+          ctx.moveTo(-boltLen, 0);
+          ctx.lineTo(rad * 0.45, 0);
           ctx.stroke();
 
           ctx.globalAlpha = 1;
-          ctx.strokeStyle = color;
-          ctx.lineWidth = rad * (isMega ? 1.8 : 1.35);
-          ctx.beginPath();
-          ctx.moveTo(-boltLen, 0);
-          ctx.lineTo(rad * 0.4, 0);
-          ctx.stroke();
-
           ctx.strokeStyle = COLORS.white;
-          ctx.lineWidth = rad * (isMega ? 0.8 : 0.58);
+          ctx.lineWidth = rad * (isMega ? 0.85 : 0.62);
           ctx.beginPath();
-          ctx.moveTo(-boltLen * 0.85, 0);
-          ctx.lineTo(rad * 0.35, 0);
+          ctx.moveTo(-boltLen * 0.88, 0);
+          ctx.lineTo(rad * 0.38, 0);
           ctx.stroke();
         }
 
@@ -1070,7 +1224,6 @@
         ctx.save();
         ctx.translate(pos.x, pos.y + bob);
 
-        // Industrial octagonal supply canister (zero shadowBlur)
         const cut = r * 0.42;
         ctx.fillStyle = 'rgba(17, 20, 25, 0.94)';
         ctx.strokeStyle = color;
@@ -1093,7 +1246,6 @@
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Stenciled tactical code
         ctx.fillStyle = color;
         ctx.font = `700 ${Math.max(9, Math.round(r * 0.56))}px "Cascadia Mono", "Consolas", monospace`;
         ctx.textAlign = 'center';
@@ -1112,9 +1264,10 @@
 
         const t = clamp(sw.age / sw.duration, 0, 1);
         const radius = sw.maxRadius * unitScale * (0.15 + 0.85 * t);
-        const alpha = (1 - t) * 0.8;
+        const alpha = (1 - t) * 0.72;
 
         ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = sw.color;
         ctx.lineWidth = Math.max(1, 3 * (1 - t));
@@ -1127,16 +1280,59 @@
 
     _drawParticles(ctx, viewSide, bezelGap) {
       if (this.particles.length === 0) return;
+
+      // Pass 1: Soft drifting smoke clouds
       ctx.save();
       for (const p of this.particles) {
+        if (p.kind !== 'smoke') continue;
         const pos = this.worldToScreen(p.x, p.y, viewSide, bezelGap);
         if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
 
-        const alpha = clamp(p.life / p.maxLife, 0, 1);
-        ctx.globalAlpha = alpha;
+        const lifeRatio = clamp(p.life / p.maxLife, 0, 1);
+        const expand = 1.0 + (1.0 - lifeRatio) * 1.4;
+        ctx.globalAlpha = lifeRatio * 0.42;
         ctx.fillStyle = p.color;
-        const s = Math.max(1.5, p.size * (0.4 + 0.6 * alpha));
-        ctx.fillRect(pos.x - s * 0.5, pos.y - s * 0.5, s, s);
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, p.size * expand, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Pass 2: Additive fireballs & streaking incandescent sparks
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (const p of this.particles) {
+        if (p.kind === 'smoke') continue;
+        const pos = this.worldToScreen(p.x, p.y, viewSide, bezelGap);
+        if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
+
+        const lifeRatio = clamp(p.life / p.maxLife, 0, 1);
+        if (p.kind === 'fire') {
+          const rad = Math.max(2, p.size * (0.5 + 0.8 * (1 - lifeRatio)));
+          ctx.globalAlpha = lifeRatio * 0.65;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, rad, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.globalAlpha = lifeRatio * 0.7;
+          ctx.fillStyle = '#fff3c4';
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, rad * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Streaking velocity-aligned sparks
+          const tailX = pos.x - p.vx * this.width * 0.022;
+          const tailY = pos.y - p.vy * this.height * 0.022;
+          ctx.globalAlpha = lifeRatio;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(1.2, p.size * 0.68 * lifeRatio);
+          ctx.beginPath();
+          ctx.moveTo(tailX, tailY);
+          ctx.lineTo(pos.x, pos.y);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
@@ -1183,7 +1379,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // 2. Sharp vertical seam lock bar along inner monitor border (zero shadowBlur)
+      // 2. Sharp vertical seam lock bar along inner monitor border
       const barX = edgeX + inward * 3;
       const barHalfH = enemy.dashActive ? 36 : 28;
       ctx.save();
@@ -1251,7 +1447,6 @@
       ctx.fillRect(boxLeft, boxTop, boxW, boxH);
       ctx.strokeRect(boxLeft, boxTop, boxW, boxH);
 
-      // Corner targeting ticks
       ctx.strokeStyle = COLORS.amber;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -1269,7 +1464,6 @@
       ctx.lineTo(boxLeft + boxW, boxTop + boxH - 5);
       ctx.stroke();
 
-      // Top row: mini horizontal depth track (seamEndX closer to edgeX)
       const trackW = 40;
       const trackY = ey - 6;
       const seamEndX = boxCx - inward * (trackW / 2);
@@ -1286,7 +1480,6 @@
       ctx.fillStyle = color;
       ctx.fillRect(dotX - 3, trackY - 3, 6, 6);
 
-      // Bottom row: blocky enemy hull pips
       const maxHp = Math.max(1, enemy.maxHp || 5);
       const hp = clamp(enemy.hp ?? maxHp, 0, maxHp);
       const pipW = 5;

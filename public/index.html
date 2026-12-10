@@ -26,16 +26,23 @@
         </div>
       </div>
       <div class="powerup-badges" id="hud-powerups"></div>
+      <div class="ability-badges" id="hud-abilities"></div>
     </div>
 
     <div class="hud-center">
       <div class="scoreboard">
         <span class="score-side side-left-text">REBEL</span>
         <span class="score-value side-left-text" id="hud-score-left">0</span>
+        <span class="score-center-group hidden" id="hud-score-center-wrap">
+          <span class="score-sep">—</span>
+          <span class="score-value side-center-text" id="hud-score-center">0</span>
+          <span class="score-side side-center-text">BOUNTY</span>
+        </span>
         <span class="score-sep">—</span>
         <span class="score-value side-right-text" id="hud-score-right">0</span>
         <span class="score-side side-right-text">IMPERIAL</span>
       </div>
+      <div class="round-timer-line" id="hud-round-timer">00:00 · SEKTOR-LIMIT</div>
       <div class="opponent-hp" id="hud-enemy-hp"></div>
     </div>
 
@@ -81,7 +88,7 @@
         <span id="conn-status" class="conn-indicator status-connecting">SYNC...</span>
       </div>
       <div class="topbar-center">
-        <span class="lan-prefix">PC2 LAN:</span>
+        <span class="lan-prefix">LAN URL:</span>
         <code id="lan-url" class="lan-url">...</code>
         <button id="btn-copy-url" class="arcade-link" type="button">COPY</button>
       </div>
@@ -100,70 +107,90 @@
         <div class="title-rule"></div>
       </div>
 
-      <!-- 3-Column Cross-Screen Monitor & Shuttle Schematic -->
-      <div class="monitor-diagram">
-        <button id="btn-side-left" class="side-card side-left" type="button" data-side="left">
-          <div class="bay-frame">
-            <span class="corner tl"></span><span class="corner tr"></span>
-            <span class="corner bl"></span><span class="corner br"></span>
-            <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
-              <line x1="60" y1="8" x2="95" y2="8" class="svg-cannon" />
-              <line x1="60" y1="60" x2="95" y2="60" class="svg-cannon" />
-              <polygon points="70,27 62,8 36,8 42,27" class="svg-wing" />
-              <polygon points="70,41 62,60 36,60 42,41" class="svg-wing" />
-              <polygon points="60,21 55,11 45,11 50,21" class="svg-accent" />
-              <polygon points="60,47 55,57 45,57 50,47" class="svg-accent" />
-              <rect x="20" y="22" width="24" height="7" class="svg-pod" />
-              <rect x="20" y="39" width="24" height="7" class="svg-pod" />
-              <polygon points="108,34 80,25 28,24 23,29 23,39 28,44 80,43" class="svg-hull" />
-              <polygon points="81,34 68,29 53,29 53,39 68,39" class="svg-visor" />
-              <rect x="86" y="32" width="12" height="4" class="svg-accent" />
-            </svg>
-          </div>
-          <div class="bay-meta">
-            <span class="side-name">PC 1 · REBEL</span>
-            <span class="side-status" id="status-side-left">WÄHLEN</span>
-          </div>
-        </button>
+      <!-- 3-Bay Cross-Screen Monitor & Shuttle Hangar Diagram -->
+      <div class="hangar-bays-wrap">
+        <div class="monitor-diagram monitor-diagram-3">
+          <button id="btn-side-left" class="side-card side-left" type="button" data-side="left">
+            <div class="bay-frame">
+              <span class="corner tl"></span><span class="corner tr"></span>
+              <span class="corner bl"></span><span class="corner br"></span>
+              <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
+                <line x1="60" y1="8" x2="95" y2="8" class="svg-cannon" />
+                <line x1="60" y1="60" x2="95" y2="60" class="svg-cannon" />
+                <polygon points="70,27 62,8 36,8 42,27" class="svg-wing" />
+                <polygon points="70,41 62,60 36,60 42,41" class="svg-wing" />
+                <polygon points="60,21 55,11 45,11 50,21" class="svg-accent" />
+                <polygon points="60,47 55,57 45,57 50,47" class="svg-accent" />
+                <rect x="20" y="22" width="24" height="7" class="svg-pod" />
+                <rect x="20" y="39" width="24" height="7" class="svg-pod" />
+                <polygon points="108,34 80,25 28,24 23,29 23,39 28,44 80,43" class="svg-hull" />
+                <polygon points="81,34 68,29 53,29 53,39 68,39" class="svg-visor" />
+                <rect x="86" y="32" width="12" height="4" class="svg-accent" />
+              </svg>
+            </div>
+            <div class="bay-meta">
+              <span class="side-name">PC 1 · REBEL</span>
+              <span class="side-status" id="status-side-left">WÄHLEN</span>
+            </div>
+          </button>
 
-        <div class="bezel-column">
-          <div class="seam-guide" aria-hidden="true"></div>
-          <label class="bezel-control" for="bezel-slider">
-            <span class="bezel-label">GAP <strong id="bezel-value">0.06</strong></span>
-            <input
-              id="bezel-slider"
-              class="arcade-slider"
-              type="range"
-              min="0"
-              max="0.25"
-              step="0.01"
-              value="0.06"
-            >
-          </label>
-          <div class="seam-guide" aria-hidden="true"></div>
+          <button id="btn-side-center" class="side-card side-center" type="button" data-side="center">
+            <div class="bay-frame">
+              <span class="corner tl"></span><span class="corner tr"></span>
+              <span class="corner bl"></span><span class="corner br"></span>
+              <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
+                <line x1="76" y1="12" x2="105" y2="12" class="svg-cannon" />
+                <line x1="76" y1="56" x2="105" y2="56" class="svg-cannon" />
+                <polygon points="44,24 78,10 88,16 56,28" class="svg-wing" />
+                <polygon points="44,44 78,58 88,52 56,40" class="svg-wing" />
+                <rect x="18" y="18" width="20" height="8" class="svg-pod" />
+                <rect x="18" y="42" width="20" height="8" class="svg-pod" />
+                <polygon points="104,34 74,23 30,23 24,34 30,45 74,45" class="svg-hull" />
+                <polygon points="86,34 70,29 58,29 58,39 70,39" class="svg-visor" />
+                <rect x="38" y="30" width="14" height="8" class="svg-accent" />
+              </svg>
+            </div>
+            <div class="bay-meta">
+              <span class="side-name">PC 3 · BOUNTY</span>
+              <span class="side-status" id="status-side-center">OPTIONAL</span>
+            </div>
+          </button>
+
+          <button id="btn-side-right" class="side-card side-right" type="button" data-side="right">
+            <div class="bay-frame">
+              <span class="corner tl"></span><span class="corner tr"></span>
+              <span class="corner bl"></span><span class="corner br"></span>
+              <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
+                <line x1="28" y1="12" x2="62" y2="12" class="svg-cannon" />
+                <line x1="28" y1="56" x2="62" y2="56" class="svg-cannon" />
+                <polygon points="55,27 76,5 98,9 84,27" class="svg-wing" />
+                <polygon points="55,41 76,63 98,59 84,41" class="svg-wing" />
+                <polygon points="65,24 78,10 88,12 75,24" class="svg-wing-rib" />
+                <polygon points="65,44 78,58 88,56 75,44" class="svg-wing-rib" />
+                <polygon points="10,34 44,25 97,24 97,44 44,43" class="svg-hull" />
+                <rect x="36" y="32" width="58" height="4" class="svg-wing-rib" />
+                <polygon points="24,34 39,29 47,30 37,34 47,38 39,39" class="svg-visor" />
+              </svg>
+            </div>
+            <div class="bay-meta">
+              <span class="side-name">PC 2 · IMPERIAL</span>
+              <span class="side-status" id="status-side-right">WÄHLEN</span>
+            </div>
+          </button>
         </div>
 
-        <button id="btn-side-right" class="side-card side-right" type="button" data-side="right">
-          <div class="bay-frame">
-            <span class="corner tl"></span><span class="corner tr"></span>
-            <span class="corner bl"></span><span class="corner br"></span>
-            <svg class="shuttle-svg" viewBox="0 0 120 68" aria-hidden="true">
-              <line x1="28" y1="12" x2="62" y2="12" class="svg-cannon" />
-              <line x1="28" y1="56" x2="62" y2="56" class="svg-cannon" />
-              <polygon points="55,27 76,5 98,9 84,27" class="svg-wing" />
-              <polygon points="55,41 76,63 98,59 84,41" class="svg-wing" />
-              <polygon points="65,24 78,10 88,12 75,24" class="svg-wing-rib" />
-              <polygon points="65,44 78,58 88,56 75,44" class="svg-wing-rib" />
-              <polygon points="10,34 44,25 97,24 97,44 44,43" class="svg-hull" />
-              <rect x="36" y="32" width="58" height="4" class="svg-wing-rib" />
-              <polygon points="24,34 39,29 47,30 37,34 47,38 39,39" class="svg-visor" />
-            </svg>
-          </div>
-          <div class="bay-meta">
-            <span class="side-name">PC 2 · IMPERIAL</span>
-            <span class="side-status" id="status-side-right">WÄHLEN</span>
-          </div>
-        </button>
+        <label class="bezel-row" for="bezel-slider">
+          <span class="bezel-label">MONITOR-GAP <strong id="bezel-value">0.06</strong></span>
+          <input
+            id="bezel-slider"
+            class="arcade-slider"
+            type="range"
+            min="0"
+            max="0.25"
+            step="0.01"
+            value="0.06"
+          >
+        </label>
       </div>
 
       <!-- Classic Arcade Start Menu -->
@@ -181,20 +208,35 @@
 
     <!-- Bottom Single-Line Cabinet Legend -->
     <div class="cabinet-legend">
-      WASD / PFEILE: FLIEGEN &nbsp;·&nbsp; SPACE / LMB: LASER &nbsp;·&nbsp; SHIFT / RMB: SCHUB &nbsp;·&nbsp; MAUS: ZIELEN
+      WASD: FLIEGEN &nbsp;·&nbsp; SPACE/LMB: LASER &nbsp;·&nbsp; SHIFT/RMB: SCHUB &nbsp;·&nbsp; E/F/G: UPGRADES &nbsp;·&nbsp; 20s+: OPEN SPACE
     </div>
   </main>
 
-  <!-- Full-Width Arcade Letterbox Victory Band -->
+  <!-- Full-Width Arcade Letterbox Victory Band + 3-Reel Slot Unlock -->
   <section id="round-over-overlay" class="overlay round-overlay hidden">
     <div class="letterbox-band">
       <p class="round-sublabel" id="round-sublabel">GEFECHT BEENDET</p>
       <h2 class="winner-title" id="round-winner-title">REBEL VICTORY</h2>
       <div class="round-score">
         <span class="side-left-text" id="round-score-left">0</span>
+        <span class="score-center-group hidden" id="round-score-center-wrap">
+          <span class="score-sep">—</span>
+          <span class="side-center-text" id="round-score-center">0</span>
+        </span>
         <span class="score-sep">—</span>
         <span class="side-right-text" id="round-score-right">0</span>
       </div>
+
+      <!-- 3-Reel Slot-Machine Upgrade Picker -->
+      <div id="unlock-picker" class="unlock-picker hidden">
+        <div class="unlock-header">
+          <span class="unlock-title">UPGRADE SLOT // WÄHLE 1 TECH [1-3]</span>
+          <button id="btn-reroll-unlocks" class="arcade-link reroll-btn" type="button">REROLL (1)</button>
+        </div>
+        <div id="slot-reels" class="slot-reels"></div>
+        <div id="unlock-status" class="unlock-status"></div>
+      </div>
+
       <div class="round-actions">
         <button id="btn-rematch" class="arcade-start-btn" type="button">
           <span class="cursor-arrow" aria-hidden="true">►</span>

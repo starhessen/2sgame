@@ -4,6 +4,7 @@ const assert = require('assert');
 const http = require('http');
 const { WebSocket } = require('ws');
 const { createServer, DEFAULT_PORT } = require('../server');
+const { GameEngine } = require('../game');
 
 function httpGetJson(url) {
   return new Promise((resolve, reject) => {
@@ -96,7 +97,7 @@ async function run() {
     const initLobby = await c1.waitFor((m) => m.type === 'lobby_update', 2000, 'initial lobby');
     assert.strictEqual(initLobby.phase, 'lobby');
     assert.strictEqual(initLobby.bezelGap, 0.06);
-    assert.deepStrictEqual(initLobby.takenSides, { left: false, right: false });
+    assert.deepStrictEqual(initLobby.takenSides, { left: false, center: false, right: false });
 
     c1.clearMessages();
     c1.send({ type: 'join', side: 'left' });
@@ -186,9 +187,31 @@ async function run() {
     );
     assert.strictEqual(roundOverState.winner, 'left');
     assert.strictEqual(roundOverState.players.right.alive, false);
-    console.log('[PASS] match dash, shoot, hit, round_win, round_over');
+    assert.strictEqual(roundOverState.pendingUnlocks.left, 1);
+    assert.strictEqual(roundOverState.unlockOffers.left.length, 3);
+    assert.strictEqual(roundOverState.rerollsLeft.left, 1);
+    console.log('[PASS] match dash, shoot, hit, round_win, round_over + 3-reel slot offer');
 
-    // 6. Test rematch preserves scores
+    // 5b. Test slot reroll + unlock_upgrade persistence across rematch
+    c1.clearMessages();
+    c1.send({ type: 'reroll_unlocks' });
+    const rerolledState = await c1.waitFor(
+      (m) => m.type === 'state' && m.phase === 'round_over' && m.rerollsLeft.left === 0,
+      2000,
+      'reroll_unlocks state'
+    );
+    const chosenUpgrade = rerolledState.unlockOffers.left[0];
+    c1.clearMessages();
+    c1.send({ type: 'unlock_upgrade', upgrade: chosenUpgrade });
+    const unlockedState = await c1.waitFor(
+      (m) => m.type === 'state' && m.phase === 'round_over' && m.unlocks.left.includes(chosenUpgrade),
+      2000,
+      'unlock_upgrade state'
+    );
+    assert.strictEqual(unlockedState.pendingUnlocks.left, 0);
+    console.log('[PASS] slot reroll & unlock_upgrade:', chosenUpgrade);
+
+    // 6. Test rematch preserves scores & unlocked upgrade
     c1.clearMessages();
     c1.send({ type: 'rematch' });
     const rematchState = await c1.waitFor(
@@ -198,10 +221,51 @@ async function run() {
     );
     assert.strictEqual(rematchState.scores.left, 1);
     assert.strictEqual(rematchState.scores.right, 0);
-    assert.strictEqual(rematchState.players.left.hp, 5);
+    assert.ok(rematchState.unlocks.left.includes(chosenUpgrade));
     assert.strictEqual(rematchState.players.right.hp, 5);
     assert.strictEqual(rematchState.players.right.alive, true);
-    console.log('[PASS] rematch preserved scores and reset players');
+    console.log('[PASS] rematch preserved scores and unlocked upgrade');
+
+    // 7. Test 3-player mode (left + center + right) & reset on start_match
+    c3 = await createClient(wsUrl);
+    await c3.waitFor((m) => m.type === 'lobby_update');
+    c3.send({ type: 'join', side: 'center' });
+    const joined3 = await c3.waitFor((m) => m.type === 'joined', 2000, 'joined center');
+    assert.strictEqual(joined3.side, 'center');
+
+    c1.clearMessages();
+    c1.send({ type: 'start_match' });
+    const state3p = await c1.waitFor(
+      (m) => m.type === 'state' && m.phase === 'playing' && m.screenCount === 3,
+      2000,
+      '3-player playing state'
+    );
+    assert.strictEqual(state3p.screenCount, 3);
+    assert.ok(Math.abs(state3p.worldWidth - 3.24) < 1e-6);
+    assert.strictEqual(state3p.players.center.alive, true);
+    assert.strictEqual(state3p.unlocks.left.length, 0);
+    console.log('[PASS] 3-player mode (worldWidth=3.24) & start_match unlock reset');
+
+    // 8. Test escalating open-space arena expansion after 20s survival
+    const sim = new GameEngine();
+    sim.startMatch(true, { left: true, center: true, right: true });
+    let sawExpandEvent = false;
+    for (let i = 0; i < 60 * 24; i += 1) {
+      const { events } = sim.step(1 / 60);
+      if (events.some((e) => e.event === 'arena_expand')) {
+        sawExpandEvent = true;
+      }
+    }
+    assert.strictEqual(sawExpandEvent, true);
+    assert.strictEqual(sim.arenaExpanded, true);
+    assert.ok(sim.worldHeight > 2.0, `Expected worldHeight > 2.0, got ${sim.worldHeight}`);
+    assert.ok(sim.worldWidth > 4.0, `Expected 3P expanded worldWidth > 4.0, got ${sim.worldWidth}`);
+    assert.ok(sim.obstacles.length > 0, 'Expected drifting asteroid obstacles');
+    console.log('[PASS] open-space arena expansion:', {
+      worldWidth: sim.worldWidth.toFixed(2),
+      worldHeight: sim.worldHeight.toFixed(2),
+      obstacles: sim.obstacles.length
+    });
 
     console.log('ALL TESTS PASSED');
   } finally {

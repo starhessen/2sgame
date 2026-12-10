@@ -758,12 +758,27 @@ function createParallaxController() {
   }
 
   function stepScene(state, dt, viewSide, nowMs, ownSide = viewSide, snapCamera = false) {
-    const side = viewSide === 'right' ? 'right' : 'left';
-    const playerSide = ownSide === 'right' ? 'right' : 'left';
+    const side = viewSide === 'center' ? 'center' : viewSide === 'right' ? 'right' : 'left';
+    const playerSide = ownSide === 'center' ? 'center' : ownSide === 'right' ? 'right' : 'left';
     const gap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
+    const screenCount = state && state.screenCount === 3 ? 3 : 2;
     const tSec = nowMs * 0.001;
 
-    const baseCamX = side === 'left' ? -15 - gap * 12 : 15 + gap * 12;
+    let baseCamX;
+    let baseCamY = 0;
+    if (state && state.arenaExpanded) {
+      const wW = state.worldWidth || 3.6;
+      const wH = state.worldHeight || 2.2;
+      const p = state.players && state.players[playerSide];
+      const fx = p && p.alive ? p.x / wW - 0.5 : 0;
+      const fy = p && p.alive ? p.y / wH - 0.5 : 0;
+      baseCamX = fx * 42;
+      baseCamY = -fy * 22;
+    } else if (screenCount === 3) {
+      baseCamX = side === 'left' ? -22 - gap * 12 : side === 'center' ? 0 : 22 + gap * 12;
+    } else {
+      baseCamX = side === 'left' ? -15 - gap * 12 : 15 + gap * 12;
+    }
 
     let normX = 0;
     let normY = 0;
@@ -773,11 +788,15 @@ function createParallaxController() {
 
     const localPlayer = state && state.players ? state.players[playerSide] : null;
     if (localPlayer && state.phase === 'playing') {
-      const localScreenX = side === 'left'
-        ? localPlayer.x
-        : localPlayer.x - (1.0 + gap);
+      const sideIdx = side === 'left' ? 0 : side === 'center' && screenCount === 3 ? 1 : screenCount - 1;
+      const localScreenX = state.arenaExpanded
+        ? (localPlayer.x / (state.worldWidth || 3.6))
+        : localPlayer.x - sideIdx * (1.0 + gap);
+      const localScreenY = state.arenaExpanded
+        ? (localPlayer.y / (state.worldHeight || 2.2))
+        : localPlayer.y;
       normX = clamp(localScreenX - 0.5, -0.5, 0.5);
-      normY = clamp(localPlayer.y - 0.5, -0.5, 0.5);
+      normY = clamp(localScreenY - 0.5, -0.5, 0.5);
       velX = clamp(localPlayer.vx || 0, -2, 2);
       velY = clamp(localPlayer.vy || 0, -2, 2);
       isDashing = Boolean(localPlayer.dashActive);
@@ -791,7 +810,7 @@ function createParallaxController() {
     const jy = recoilAmount > 0 ? Math.cos(tSec * 53) * recoilAmount * 0.25 : 0;
 
     const targetX = baseCamX + normX * 5.2 + velX * 0.65 + jx;
-    const targetY = -normY * 3.8 - velY * 0.4 + jy;
+    const targetY = baseCamY - normY * 3.8 - velY * 0.4 + jy;
     const targetRoll = clamp(-velY * 0.016 - velX * 0.01, -0.045, 0.045);
     const targetPitch = clamp(normY * 0.045, -0.04, 0.04);
     const targetYaw = clamp(-normX * 0.055, -0.05, 0.05);
@@ -846,7 +865,7 @@ function createParallaxController() {
   function update(state, dt, viewSide, nowMs, ownSide = viewSide) {
     externalDriveActive = true;
     const now = nowMs || performance.now();
-    const side = viewSide === 'right' ? 'right' : 'left';
+    const side = viewSide === 'center' ? 'center' : viewSide === 'right' ? 'right' : 'left';
     const gap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
 
     // In Low-Power Mode, render the 3D space backdrop once per side/resize (0% ongoing GPU cost!)

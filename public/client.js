@@ -25,8 +25,12 @@
   const hudDashBlock = document.getElementById('hud-dash-block');
   const hudDashFill = document.getElementById('hud-dash-fill');
   const hudPowerups = document.getElementById('hud-powerups');
+  const hudAbilities = document.getElementById('hud-abilities');
   const hudScoreLeft = document.getElementById('hud-score-left');
+  const hudScoreCenterWrap = document.getElementById('hud-score-center-wrap');
+  const hudScoreCenter = document.getElementById('hud-score-center');
   const hudScoreRight = document.getElementById('hud-score-right');
+  const hudRoundTimer = document.getElementById('hud-round-timer');
   const hudEnemyHp = document.getElementById('hud-enemy-hp');
   const hudPerf = document.getElementById('hud-perf');
   const btnHudGfx = document.getElementById('btn-hud-gfx');
@@ -47,8 +51,10 @@
   const lanUrlEl = document.getElementById('lan-url');
   const btnCopyUrl = document.getElementById('btn-copy-url');
   const btnSideLeft = document.getElementById('btn-side-left');
+  const btnSideCenter = document.getElementById('btn-side-center');
   const btnSideRight = document.getElementById('btn-side-right');
   const statusSideLeft = document.getElementById('status-side-left');
+  const statusSideCenter = document.getElementById('status-side-center');
   const statusSideRight = document.getElementById('status-side-right');
   const bezelSlider = document.getElementById('bezel-slider');
   const bezelValue = document.getElementById('bezel-value');
@@ -61,7 +67,13 @@
   const roundSublabel = document.getElementById('round-sublabel');
   const roundWinnerTitle = document.getElementById('round-winner-title');
   const roundScoreLeft = document.getElementById('round-score-left');
+  const roundScoreCenterWrap = document.getElementById('round-score-center-wrap');
+  const roundScoreCenter = document.getElementById('round-score-center');
   const roundScoreRight = document.getElementById('round-score-right');
+  const unlockPicker = document.getElementById('unlock-picker');
+  const slotReelsEl = document.getElementById('slot-reels');
+  const btnRerollUnlocks = document.getElementById('btn-reroll-unlocks');
+  const unlockStatusEl = document.getElementById('unlock-status');
   const btnRematch = document.getElementById('btn-rematch');
   const btnNewMatch = document.getElementById('btn-new-match');
   const btnRoundLobby = document.getElementById('btn-round-lobby');
@@ -80,11 +92,25 @@
   let mySide = null;
   let preferredSide = null;
   let activeCameraSide = null;
-  let takenSides = { left: false, right: false };
+  let takenSides = { left: false, center: false, right: false };
+  let screenCount = 2;
   let phase = 'lobby';
   let bezelGap = 0.06;
-  let scores = { left: 0, right: 0 };
+  let scores = { left: 0, center: 0, right: 0 };
   let manualLobbyOpen = false;
+
+  // Slot-machine unlock state
+  let unlockCatalog = [];
+  let pendingUnlocks = { left: 0, center: 0, right: 0 };
+  let unlockOffers = { left: [], center: [], right: [] };
+  let rerollsLeft = { left: 0, center: 0, right: 0 };
+  let slotSpinning = false;
+  let slotLockedReels = [false, false, false];
+  let slotDisplayed = [null, null, null];
+  let slotPickedId = null;
+  let slotTickTimer = null;
+  let slotLockTimers = [];
+  let lastOfferSignature = '';
 
   // Adaptive jitter-buffered snapshot interpolation
   // Each entry: { time: serverTimeMs, recvAt: localPerfMs, state }
@@ -130,12 +156,17 @@
   // Cached HUD values to avoid 60 Hz DOM thrashing
   const hudCache = {
     scoreLeft: null,
+    scoreCenter: null,
     scoreRight: null,
+    screenCount: null,
+    roundTimerText: null,
+    roundTimerMode: null,
     hp: null,
     maxHp: null,
     sideClass: null,
     dashPct: null,
     powerupKey: null,
+    abilityKey: null,
     enemyHpText: null,
     hudHiddenForCalib: null
   };
@@ -147,14 +178,19 @@
     left: false,
     right: false,
     shoot: false,
-    dash: false
+    dash: false,
+    warp: false,
+    nova: false,
+    mine: false
   };
   const mouseState = {
     shoot: false,
     dash: false
   };
+  let aimX = null;
   let aimY = null;
   let lastSentAimY = null;
+  let lastSentAimX = null;
   let lastAimSentAt = 0;
   let aimDirty = false;
 
@@ -168,6 +204,10 @@
       activeCameraSide = ownSide;
       return ownSide;
     }
+    if (state.arenaExpanded) {
+      activeCameraSide = ownSide;
+      return ownSide;
+    }
     const me = state.players[mySide];
     if (!me || !me.alive) {
       activeCameraSide = ownSide;
@@ -175,12 +215,22 @@
     }
 
     const gap = typeof state.bezelGap === 'number' ? state.bezelGap : bezelGap;
-    if (activeCameraSide === null) {
-      activeCameraSide = me.x > 1.0 + gap * 0.5 ? 'right' : 'left';
-    } else if (activeCameraSide === 'left' && me.x > 1.0 + gap * 0.65) {
-      activeCameraSide = 'right';
-    } else if (activeCameraSide === 'right' && me.x < 1.0 + gap * 0.35) {
-      activeCameraSide = 'left';
+    const sc = state.screenCount === 3 ? 3 : 2;
+    if (sc === 3) {
+      const b1 = 1.0 + gap * 0.5;
+      const b2 = 2.0 + gap * 1.5;
+      if (me.x < b1 - gap * 0.15) activeCameraSide = 'left';
+      else if (me.x > b2 + gap * 0.15) activeCameraSide = 'right';
+      else if (me.x >= b1 + gap * 0.15 && me.x <= b2 - gap * 0.15) activeCameraSide = 'center';
+      else if (activeCameraSide === null) activeCameraSide = ownSide;
+    } else {
+      if (activeCameraSide === null || activeCameraSide === 'center') {
+        activeCameraSide = me.x > 1.0 + gap * 0.5 ? 'right' : 'left';
+      } else if (activeCameraSide === 'left' && me.x > 1.0 + gap * 0.65) {
+        activeCameraSide = 'right';
+      } else if (activeCameraSide === 'right' && me.x < 1.0 + gap * 0.35) {
+        activeCameraSide = 'left';
+      }
     }
     return activeCameraSide;
   }
@@ -208,19 +258,35 @@
       left: keyState.left,
       right: keyState.right,
       shoot: keyState.shoot || mouseState.shoot,
-      dash: keyState.dash || mouseState.dash
+      dash: keyState.dash || mouseState.dash,
+      warp: keyState.warp,
+      nova: keyState.nova,
+      mine: keyState.mine
     };
   }
 
   function sendInputNow() {
     if (!mySide || phase !== 'playing') return;
     lastSentAimY = aimY;
+    lastSentAimX = aimX;
     lastAimSentAt = performance.now();
     aimDirty = false;
+    const newest = snapshots.length > 0 ? snapshots[snapshots.length - 1].state : null;
+    const useWorldAim = Boolean(
+      aimX !== null &&
+      aimY !== null &&
+      newest &&
+      (newest.arenaExpanded || mySide === 'center')
+    );
+    const aimWorld = useWorldAim && renderer.screenToWorld
+      ? renderer.screenToWorld(aimX, aimY)
+      : null;
     sendMessage({
       type: 'input',
       keys: buildCombinedKeys(),
-      aimY
+      aimY,
+      aimX,
+      aimWorld
     });
   }
 
@@ -231,6 +297,9 @@
     keyState.right = false;
     keyState.shoot = false;
     keyState.dash = false;
+    keyState.warp = false;
+    keyState.nova = false;
+    keyState.mine = false;
     mouseState.shoot = false;
     mouseState.dash = false;
     aimDirty = false;
@@ -374,15 +443,25 @@
         const prevPhase = phase;
         takenSides = {
           left: Boolean(msg.takenSides && msg.takenSides.left),
+          center: Boolean(msg.takenSides && msg.takenSides.center),
           right: Boolean(msg.takenSides && msg.takenSides.right)
         };
+        if (typeof msg.screenCount === 'number') screenCount = msg.screenCount;
         if (typeof msg.bezelGap === 'number') {
           bezelGap = msg.bezelGap;
           syncBezelSliders(bezelGap);
         }
         if (msg.scores) {
-          scores = { left: msg.scores.left || 0, right: msg.scores.right || 0 };
+          scores = {
+            left: msg.scores.left || 0,
+            center: msg.scores.center || 0,
+            right: msg.scores.right || 0
+          };
         }
+        if (Array.isArray(msg.unlockCatalog)) unlockCatalog = msg.unlockCatalog;
+        if (msg.pendingUnlocks) pendingUnlocks = { ...msg.pendingUnlocks };
+        if (msg.unlockOffers) unlockOffers = { ...msg.unlockOffers };
+        if (msg.rerollsLeft) rerollsLeft = { ...msg.rerollsLeft };
         if (msg.phase) {
           phase = msg.phase;
           if (phase !== prevPhase) {
@@ -390,37 +469,54 @@
               manualLobbyOpen = false;
               snapshots.length = 0;
               renderer.clearEffects();
+              clearSlotTimers();
+              lastOfferSignature = '';
+              slotPickedId = null;
             }
           }
         }
         updateLobbyUI();
         updateOverlayVisibility();
+        if (phase === 'round_over') {
+          syncUnlockPicker();
+        }
         break;
       }
 
       case 'joined': {
-        if (msg.side === 'left' || msg.side === 'right') {
+        if (msg.side === 'left' || msg.side === 'center' || msg.side === 'right') {
           mySide = msg.side;
           preferredSide = msg.side;
           updateLobbyUI();
           updateHudRoleBadge();
-          showToast(
-            mySide === 'left' ? 'Beigetreten als PC 1 (Links)' : 'Beigetreten als PC 2 (Rechts)',
-            true
-          );
+          const label = mySide === 'left'
+            ? 'PC 1 (REBEL)'
+            : mySide === 'center'
+              ? 'PC 3 (BOUNTY)'
+              : 'PC 2 (IMPERIAL)';
+          showToast(`Beigetreten als ${label}`, true);
         }
         break;
       }
 
       case 'state': {
         const prevPhase = phase;
+        if (typeof msg.screenCount === 'number') screenCount = msg.screenCount;
         if (typeof msg.bezelGap === 'number') {
           bezelGap = msg.bezelGap;
           syncBezelSliders(bezelGap);
         }
         if (msg.scores) {
-          scores = { left: msg.scores.left || 0, right: msg.scores.right || 0 };
+          scores = {
+            left: msg.scores.left || 0,
+            center: msg.scores.center || 0,
+            right: msg.scores.right || 0
+          };
         }
+        if (Array.isArray(msg.unlockCatalog)) unlockCatalog = msg.unlockCatalog;
+        if (msg.pendingUnlocks) pendingUnlocks = { ...msg.pendingUnlocks };
+        if (msg.unlockOffers) unlockOffers = { ...msg.unlockOffers };
+        if (msg.rerollsLeft) rerollsLeft = { ...msg.rerollsLeft };
         if (msg.phase) {
           phase = msg.phase;
         }
@@ -430,6 +526,9 @@
         if (phase !== prevPhase) {
           if (phase === 'playing' || phase === 'calibration') {
             manualLobbyOpen = false;
+            clearSlotTimers();
+            lastOfferSignature = '';
+            slotPickedId = null;
           }
           if (phase === 'round_over') {
             updateRoundOverUI(msg);
@@ -447,7 +546,7 @@
         renderer.handleEvent(msg, activeCameraSide || getViewSide(), bezelGap, getViewSide());
         audio.play(msg.event, msg);
         if (msg.event === 'powerup') {
-          const who = msg.side === 'left' ? 'PC 1' : msg.side === 'right' ? 'PC 2' : '';
+          const who = msg.side === 'left' ? 'PC 1' : msg.side === 'center' ? 'PC 3' : msg.side === 'right' ? 'PC 2' : '';
           if (msg.kind === 'wormhole') {
             showToast(`WURMLOCH! ${who} springt auf den Gegner-Screen`, true);
             if (window.SpaceParallax) window.SpaceParallax.recoil(0.9);
@@ -456,13 +555,23 @@
             if (window.SpaceParallax) window.SpaceParallax.recoil(0.8);
           } else if (msg.kind === 'megalaser') {
             showToast(`MEGA-LASER AKTIVIERT (${who})`, true);
+          } else if (msg.kind === 'unlock') {
+            const up = unlockCatalog.find((u) => u.id === msg.upgrade);
+            showToast(`${who} INSTALLIERT: ${up ? up.name : msg.upgrade}`, true);
           }
+        } else if (msg.event === 'arena_expand') {
+          showToast('OPEN SPACE BREACH! Freier Flug über den gesamten Sektor!', true);
+          if (window.SpaceParallax) window.SpaceParallax.recoil(1.3);
         }
         if (window.SpaceParallax && (msg.event === 'hit' || msg.event === 'round_win')) {
           window.SpaceParallax.recoil(msg.event === 'round_win' ? 1.4 : 0.7);
         }
         if (msg.scores) {
-          scores = { left: msg.scores.left || 0, right: msg.scores.right || 0 };
+          scores = {
+            left: msg.scores.left || 0,
+            center: msg.scores.center || 0,
+            right: msg.scores.right || 0
+          };
         }
         break;
       }
@@ -505,6 +614,17 @@
         ? 'BELEGT'
         : 'WÄHLEN';
 
+    const centerMine = mySide === 'center';
+    const centerTakenByOther = takenSides.center && !centerMine;
+    btnSideCenter.classList.toggle('is-mine', centerMine);
+    btnSideCenter.classList.toggle('is-taken', centerTakenByOther);
+    btnSideCenter.disabled = centerTakenByOther;
+    statusSideCenter.textContent = centerMine
+      ? 'BEREIT'
+      : centerTakenByOther
+        ? 'BELEGT'
+        : 'OPTIONAL';
+
     const rightMine = mySide === 'right';
     const rightTakenByOther = takenSides.right && !rightMine;
     btnSideRight.classList.toggle('is-mine', rightMine);
@@ -521,10 +641,13 @@
   }
 
   function updateHudRoleBadge() {
-    hudRoleBadge.classList.remove('is-left', 'is-right');
+    hudRoleBadge.classList.remove('is-left', 'is-center', 'is-right');
     if (mySide === 'left') {
       hudRoleBadge.textContent = '1P REBEL';
       hudRoleBadge.classList.add('is-left');
+    } else if (mySide === 'center') {
+      hudRoleBadge.textContent = '3P BOUNTY';
+      hudRoleBadge.classList.add('is-center');
     } else if (mySide === 'right') {
       hudRoleBadge.textContent = '2P IMPERIAL';
       hudRoleBadge.classList.add('is-right');
@@ -534,21 +657,52 @@
   }
 
   function updateHudFromState(state) {
-    const sLeft = state.scores ? state.scores.left : 0;
-    const sRight = state.scores ? state.scores.right : 0;
+    const sLeft = state.scores ? state.scores.left || 0 : 0;
+    const sCenter = state.scores ? state.scores.center || 0 : 0;
+    const sRight = state.scores ? state.scores.right || 0 : 0;
+    const is3P = state.screenCount === 3;
+
+    if (hudCache.screenCount !== is3P) {
+      hudCache.screenCount = is3P;
+      hudScoreCenterWrap.classList.toggle('hidden', !is3P);
+    }
     if (hudCache.scoreLeft !== sLeft) {
       hudCache.scoreLeft = sLeft;
       hudScoreLeft.textContent = String(sLeft);
+    }
+    if (hudCache.scoreCenter !== sCenter) {
+      hudCache.scoreCenter = sCenter;
+      hudScoreCenter.textContent = String(sCenter);
     }
     if (hudCache.scoreRight !== sRight) {
       hudCache.scoreRight = sRight;
       hudScoreRight.textContent = String(sRight);
     }
 
+    const rt = Math.max(0, Math.floor(state.roundTime || 0));
+    const mins = String(Math.floor(rt / 60)).padStart(2, '0');
+    const secs = String(rt % 60).padStart(2, '0');
+    let timerMode = 'normal';
+    let timerSuffix = `SEKTOR ${is3P ? '3P' : '2P'}`;
+    if (state.arenaExpanded) {
+      timerMode = 'breach';
+      timerSuffix = 'OPEN SPACE';
+    } else if (state.phase === 'playing' && rt >= 17) {
+      timerMode = 'warn';
+      timerSuffix = `BREACH ${Math.max(1, 20 - rt)}s`;
+    }
+    const timerText = `${mins}:${secs} · ${timerSuffix}`;
+    if (hudCache.roundTimerText !== timerText || hudCache.roundTimerMode !== timerMode) {
+      hudCache.roundTimerText = timerText;
+      hudCache.roundTimerMode = timerMode;
+      hudRoundTimer.textContent = timerText;
+      hudRoundTimer.classList.toggle('is-warn', timerMode === 'warn');
+      hudRoundTimer.classList.toggle('is-breach', timerMode === 'breach');
+    }
+
     const viewSide = mySide || 'left';
-    const enemySide = viewSide === 'left' ? 'right' : 'left';
     const player = state.players ? state.players[viewSide] : null;
-    const enemy = state.players ? state.players[enemySide] : null;
+    const activeSides = Array.isArray(state.activeSides) ? state.activeSides : ['left', 'right'];
 
     const hideCombatHud = !player || state.phase === 'calibration';
     if (hudCache.hudHiddenForCalib !== hideCombatHud) {
@@ -562,6 +716,10 @@
         hudCache.powerupKey = '';
         hudPowerups.innerHTML = '';
       }
+      if (hudCache.abilityKey !== '') {
+        hudCache.abilityKey = '';
+        hudAbilities.innerHTML = '';
+      }
       const calibText = state.phase === 'calibration' ? 'Kalibrierungsmodus' : '';
       if (hudCache.enemyHpText !== calibText) {
         hudCache.enemyHpText = calibText;
@@ -570,9 +728,8 @@
       return;
     }
 
-    // HP Pips (only update when hp, maxHp, or side changes)
     const maxHp = player.maxHp || 5;
-    const sideClass = viewSide === 'right' ? 'is-right' : 'is-left';
+    const sideClass = viewSide === 'right' ? 'is-right' : viewSide === 'center' ? 'is-center' : 'is-left';
     if (hudCache.maxHp !== maxHp) {
       hudCache.maxHp = maxHp;
       hudHpBars.innerHTML = '';
@@ -593,7 +750,6 @@
       }
     }
 
-    // Dash Cooldown Bar (quantized to integer % to prevent redundant style writes)
     const maxCd = player.dashCooldownMax || 2.0;
     const dashPct = Math.round(clamp(1 - (player.dashCooldown || 0) / maxCd, 0, 1) * 100);
     if (hudCache.dashPct !== dashPct) {
@@ -602,7 +758,6 @@
       hudDashFill.classList.toggle('cooling', dashPct < 100);
     }
 
-    // Active Powerup Timers (quantized to 0.1s)
     const sSec = player.shield > 0 ? player.shield.toFixed(1) : '';
     const rSec = player.rapidFire > 0 ? player.rapidFire.toFixed(1) : '';
     const tSec = player.tripleShot > 0 ? player.tripleShot.toFixed(1) : '';
@@ -624,25 +779,194 @@
       hudPowerups.innerHTML = badges.join('');
     }
 
-    // Opponent HP compact indicator
-    const enemyText = enemy
-      ? `${enemySide === 'left' ? 'REB' : 'IMP'} HULL ${enemy.hp}/${enemy.maxHp}`
-      : '';
+    // Unlocked active abilities & passive readout
+    const myUnlocks = (state.unlocks && state.unlocks[viewSide]) || [];
+    const abItems = [];
+    if (myUnlocks.includes('warp_drive')) {
+      const cd = Math.ceil(player.warpCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[E] WARP ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    if (myUnlocks.includes('ion_nova')) {
+      const cd = Math.ceil(player.novaCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[F] NOVA ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    if (myUnlocks.includes('plasma_mines')) {
+      const cd = Math.ceil(player.mineCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[G] MINE ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    const abKey = abItems.join('');
+    if (hudCache.abilityKey !== abKey) {
+      hudCache.abilityKey = abKey;
+      hudAbilities.innerHTML = abKey;
+    }
+
+    // Opponent HP compact indicator (supports 1 or 2 enemies)
+    const enemyParts = [];
+    for (const s of activeSides) {
+      if (s === viewSide) continue;
+      const ep = state.players && state.players[s];
+      if (!ep) continue;
+      const tag = s === 'left' ? 'REB' : s === 'center' ? 'BNT' : 'IMP';
+      enemyParts.push(`${tag} ${ep.hp}/${ep.maxHp}`);
+    }
+    const enemyText = enemyParts.join(' · ');
     if (hudCache.enemyHpText !== enemyText) {
       hudCache.enemyHpText = enemyText;
       hudEnemyHp.textContent = enemyText;
     }
   }
 
+  // ==================== 3-REEL SLOT-MACHINE UNLOCK PICKER ====================
+  function clearSlotTimers() {
+    if (slotTickTimer) {
+      clearInterval(slotTickTimer);
+      slotTickTimer = null;
+    }
+    for (const t of slotLockTimers) {
+      clearTimeout(t);
+    }
+    slotLockTimers = [];
+    slotSpinning = false;
+  }
+
+  function findUpgradeMeta(id) {
+    return unlockCatalog.find((u) => u.id === id) || { id, name: id.toUpperCase(), desc: '' };
+  }
+
+  function renderSlotReels() {
+    if (!slotReelsEl) return;
+    slotReelsEl.innerHTML = '';
+    for (let i = 0; i < 3; i += 1) {
+      const meta = slotDisplayed[i];
+      if (!meta) continue;
+      const locked = slotLockedReels[i];
+      const isPicked = slotPickedId && slotPickedId === meta.id;
+      const isDimmed = slotPickedId && slotPickedId !== meta.id;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'slot-reel';
+      if (!locked) btn.classList.add('is-spinning');
+      else if (isPicked) btn.classList.add('is-picked');
+      else if (isDimmed) btn.classList.add('is-dimmed');
+      else btn.classList.add('is-ready');
+
+      btn.disabled = !locked || Boolean(slotPickedId);
+      const slotNum = `[${i + 1}]`;
+      const tag = meta.key ? `AKTIV ${meta.key}` : 'PASSIV';
+      btn.innerHTML =
+        `<div class="reel-head"><span>${tag}</span><span class="reel-key">${slotNum}</span></div>` +
+        `<div class="reel-name">${meta.name}</div>` +
+        `<div class="reel-desc">${meta.desc}</div>`;
+      btn.addEventListener('click', () => pickSlotUpgrade(i));
+      slotReelsEl.appendChild(btn);
+    }
+  }
+
+  function startSlotSpin(offers) {
+    clearSlotTimers();
+    if (!Array.isArray(offers) || offers.length === 0 || unlockCatalog.length === 0) {
+      unlockPicker.classList.add('hidden');
+      return;
+    }
+
+    slotSpinning = true;
+    slotPickedId = null;
+    slotLockedReels = [false, false, false];
+    slotDisplayed = offers.map((_, i) => unlockCatalog[i % unlockCatalog.length]);
+
+    btnRerollUnlocks.disabled = true;
+    unlockStatusEl.textContent = 'SLOT DREHT...';
+    renderSlotReels();
+
+    let spinStep = 0;
+    slotTickTimer = setInterval(() => {
+      spinStep += 1;
+      for (let i = 0; i < offers.length; i += 1) {
+        if (!slotLockedReels[i]) {
+          slotDisplayed[i] = unlockCatalog[(spinStep + i * 3) % unlockCatalog.length];
+        }
+      }
+      renderSlotReels();
+      if (spinStep % 2 === 0) {
+        audio.play('slot_tick');
+      }
+    }, 75);
+
+    const lockDelays = [580, 960, 1340];
+    offers.forEach((offerId, idx) => {
+      const timer = setTimeout(() => {
+        slotLockedReels[idx] = true;
+        slotDisplayed[idx] = findUpgradeMeta(offerId);
+        audio.play('slot_lock', { reelIndex: idx });
+
+        if (idx === offers.length - 1) {
+          clearInterval(slotTickTimer);
+          slotTickTimer = null;
+          slotSpinning = false;
+          const rLeft = mySide ? (rerollsLeft[mySide] || 0) : 0;
+          btnRerollUnlocks.textContent = `REROLL (${rLeft})`;
+          btnRerollUnlocks.disabled = rLeft <= 0;
+          unlockStatusEl.textContent = 'KLICKE ODER DRÜCKE [1-3] ZUM FREISCHALTEN';
+        }
+        renderSlotReels();
+      }, lockDelays[idx] || 1340);
+      slotLockTimers.push(timer);
+    });
+  }
+
+  function pickSlotUpgrade(index) {
+    if (!mySide || slotSpinning || slotPickedId) return;
+    const offers = unlockOffers[mySide] || [];
+    const chosenId = offers[index];
+    if (!chosenId) return;
+    slotPickedId = chosenId;
+    btnRerollUnlocks.disabled = true;
+    unlockStatusEl.textContent = `INSTALLIERT: ${findUpgradeMeta(chosenId).name}`;
+    renderSlotReels();
+    sendMessage({ type: 'unlock_upgrade', upgrade: chosenId });
+  }
+
+  function syncUnlockPicker() {
+    if (phase !== 'round_over' || !mySide) {
+      unlockPicker.classList.add('hidden');
+      return;
+    }
+
+    const pending = pendingUnlocks[mySide] || 0;
+    const offers = unlockOffers[mySide] || [];
+    const rLeft = rerollsLeft[mySide] || 0;
+
+    if (pending > 0 && offers.length > 0) {
+      unlockPicker.classList.remove('hidden');
+      const sig = `${mySide}|${pending}|${rLeft}|${offers.join(',')}`;
+      if (sig !== lastOfferSignature) {
+        lastOfferSignature = sig;
+        startSlotSpin(offers);
+      }
+    } else if (slotPickedId) {
+      unlockPicker.classList.remove('hidden');
+      btnRerollUnlocks.disabled = true;
+    } else {
+      unlockPicker.classList.add('hidden');
+    }
+  }
+
   function updateRoundOverUI(state) {
     const winner = state.winner;
-    roundScoreLeft.textContent = String(state.scores ? state.scores.left : scores.left);
-    roundScoreRight.textContent = String(state.scores ? state.scores.right : scores.right);
+    const is3P = state.screenCount === 3;
+    roundScoreCenterWrap.classList.toggle('hidden', !is3P);
+    roundScoreLeft.textContent = String(state.scores ? state.scores.left || 0 : scores.left);
+    roundScoreCenter.textContent = String(state.scores ? state.scores.center || 0 : scores.center);
+    roundScoreRight.textContent = String(state.scores ? state.scores.right || 0 : scores.right);
 
-    roundWinnerTitle.classList.remove('side-left-text', 'side-right-text');
+    roundWinnerTitle.classList.remove('side-left-text', 'side-center-text', 'side-right-text');
     if (winner === 'left') {
       roundWinnerTitle.textContent = 'REBEL VICTORY';
       roundWinnerTitle.classList.add('side-left-text');
+    } else if (winner === 'center') {
+      roundWinnerTitle.textContent = 'BOUNTY VICTORY';
+      roundWinnerTitle.classList.add('side-center-text');
     } else if (winner === 'right') {
       roundWinnerTitle.textContent = 'IMPERIAL VICTORY';
       roundWinnerTitle.classList.add('side-right-text');
@@ -655,6 +979,8 @@
     } else {
       roundSublabel.textContent = 'GEFECHT BEENDET';
     }
+
+    syncUnlockPicker();
   }
 
   function updateOverlayVisibility() {
@@ -697,7 +1023,9 @@
       return {
         ...b,
         x: lerp(a.x, b.x, alpha),
-        y: lerp(a.y, b.y, alpha)
+        y: lerp(a.y, b.y, alpha),
+        droneX: typeof a.droneX === 'number' && typeof b.droneX === 'number' ? lerp(a.droneX, b.droneX, alpha) : b.droneX,
+        droneY: typeof a.droneY === 'number' && typeof b.droneY === 'number' ? lerp(a.droneY, b.droneY, alpha) : b.droneY
       };
     };
 
@@ -733,6 +1061,7 @@
       ...stateB,
       players: {
         left: interpPlayer('left'),
+        center: interpPlayer('center'),
         right: interpPlayer('right')
       },
       projectiles: interpProjectiles
@@ -741,6 +1070,7 @@
 
   function extrapolateState(state, extraSec) {
     if (extraSec <= 0.0005) return state;
+    const wH = state.worldHeight || 1.0;
 
     const extrapPlayer = (side) => {
       const p = state.players && state.players[side];
@@ -748,20 +1078,21 @@
       return {
         ...p,
         x: p.x + (p.vx || 0) * extraSec,
-        y: clamp(p.y + (p.vy || 0) * extraSec, p.radius + 0.02, 1.0 - p.radius - 0.02)
+        y: clamp(p.y + (p.vy || 0) * extraSec, p.radius + 0.02, wH - p.radius - 0.02)
       };
     };
 
     const extrapProjectiles = (state.projectiles || []).map((proj) => ({
       ...proj,
       x: proj.x + (proj.vx || 0) * extraSec,
-      y: clamp(proj.y + (proj.vy || 0) * extraSec, proj.radius, 1.0 - proj.radius)
+      y: clamp(proj.y + (proj.vy || 0) * extraSec, proj.radius, wH - proj.radius)
     }));
 
     return {
       ...state,
       players: {
         left: extrapPlayer('left'),
+        center: extrapPlayer('center'),
         right: extrapPlayer('right')
       },
       projectiles: extrapProjectiles
@@ -822,9 +1153,19 @@
     preferredSide = 'left';
     sendMessage({ type: 'join', side: 'left' });
   });
+  btnSideCenter.addEventListener('click', () => {
+    preferredSide = 'center';
+    sendMessage({ type: 'join', side: 'center' });
+  });
   btnSideRight.addEventListener('click', () => {
     preferredSide = 'right';
     sendMessage({ type: 'join', side: 'right' });
+  });
+
+  btnRerollUnlocks.addEventListener('click', () => {
+    if (!slotSpinning && mySide && (rerollsLeft[mySide] || 0) > 0) {
+      sendMessage({ type: 'reroll_unlocks' });
+    }
   });
 
   // Bezel Gap sliders
@@ -925,6 +1266,13 @@
       case 'ShiftLeft':
       case 'ShiftRight':
         return 'dash';
+      case 'KeyE':
+      case 'KeyQ':
+        return 'warp';
+      case 'KeyF':
+        return 'nova';
+      case 'KeyG':
+        return 'mine';
       default:
         return null;
     }
@@ -937,6 +1285,12 @@
       updateLobbyUI();
       updateOverlayVisibility();
       return;
+    }
+
+    if (phase === 'round_over' && !manualLobbyOpen && !slotSpinning && mySide) {
+      if (e.code === 'Digit1') { pickSlotUpgrade(0); return; }
+      if (e.code === 'Digit2') { pickSlotUpgrade(1); return; }
+      if (e.code === 'Digit3') { pickSlotUpgrade(2); return; }
     }
 
     if (manualLobbyOpen || phase !== 'playing') return;
@@ -971,10 +1325,18 @@
   });
 
   canvas.addEventListener('mousemove', (e) => {
+    const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
-    const nextAim = clamp(e.clientY / h, 0.0, 1.0);
-    if (aimY === null || Math.abs(nextAim - aimY) >= AIM_EPSILON) {
-      aimY = nextAim;
+    const nextX = clamp(e.clientX / w, 0.0, 1.0);
+    const nextY = clamp(e.clientY / h, 0.0, 1.0);
+    if (
+      aimY === null ||
+      aimX === null ||
+      Math.abs(nextY - aimY) >= AIM_EPSILON ||
+      Math.abs(nextX - aimX) >= AIM_EPSILON
+    ) {
+      aimX = nextX;
+      aimY = nextY;
       aimDirty = true;
     }
   });
@@ -1010,7 +1372,12 @@
     // Only transmit mouse aim changes at <= 30 Hz when aim actually moved
     if (aimDirty && phase === 'playing' && !manualLobbyOpen && mySide) {
       if (now - lastAimSentAt >= AIM_SEND_INTERVAL_MS) {
-        if (lastSentAimY === null || Math.abs(aimY - lastSentAimY) >= AIM_EPSILON) {
+        if (
+          lastSentAimY === null ||
+          lastSentAimX === null ||
+          Math.abs(aimY - lastSentAimY) >= AIM_EPSILON ||
+          Math.abs(aimX - lastSentAimX) >= AIM_EPSILON
+        ) {
           sendInputNow();
         } else {
           aimDirty = false;

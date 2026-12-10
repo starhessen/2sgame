@@ -7,7 +7,7 @@ const path = require('path');
 const { performance } = require('perf_hooks');
 const express = require('express');
 const { WebSocketServer, WebSocket } = require('ws');
-const { GameEngine } = require('./game');
+const { GameEngine, ALL_SIDES } = require('./game');
 
 const DEFAULT_PORT = 3000;
 const DEFAULT_HOST = '0.0.0.0';
@@ -53,7 +53,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
   const wss = new WebSocketServer({ server, perMessageDeflate: false });
   const game = new GameEngine();
 
-  const clientsBySide = { left: null, right: null };
+  const clientsBySide = { left: null, center: null, right: null };
   let serverRunning = false;
   let loopActive = false;
   let timeoutId = null;
@@ -64,6 +64,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
   function getTakenSides() {
     return {
       left: Boolean(clientsBySide.left),
+      center: Boolean(clientsBySide.center),
       right: Boolean(clientsBySide.right)
     };
   }
@@ -144,7 +145,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
       switch (msg.type) {
         case 'join': {
           const side = msg.side;
-          if (side !== 'left' && side !== 'right') {
+          if (!ALL_SIDES.includes(side)) {
             sendJson(ws, { type: 'error', message: 'Invalid side' });
             return;
           }
@@ -165,7 +166,7 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
         }
         case 'input': {
           if (ws.side) {
-            game.setInput(ws.side, msg.keys, msg.aimY);
+            game.setInput(ws.side, msg.keys, msg.aimY, msg.aimX, msg.aimWorld);
           }
           break;
         }
@@ -178,24 +179,63 @@ function createServer({ port = DEFAULT_PORT, host = DEFAULT_HOST } = {}) {
           break;
         }
         case 'start_calibration': {
-          game.startCalibration();
+          game.startCalibration(getTakenSides());
           broadcastLobbyUpdate();
           broadcastState();
           startTickLoop();
           break;
         }
         case 'start_match': {
-          game.startMatch(true);
+          game.startMatch(true, getTakenSides());
           broadcastLobbyUpdate();
           broadcastState();
           startTickLoop();
           break;
         }
         case 'rematch': {
-          game.rematch();
+          game.rematch(getTakenSides());
           broadcastLobbyUpdate();
           broadcastState();
           startTickLoop();
+          break;
+        }
+        case 'unlock_upgrade': {
+          if (!ws.side) {
+            sendJson(ws, { type: 'error', message: 'Must join a side first' });
+            return;
+          }
+          const result = game.unlockUpgrade(ws.side, msg.upgrade);
+          if (!result.ok) {
+            sendJson(ws, { type: 'error', message: result.message || 'Unlock failed' });
+            return;
+          }
+          broadcastLobbyUpdate();
+          broadcastState();
+          broadcast({
+            type: 'event',
+            event: 'powerup',
+            x: 0.5,
+            y: 0.5,
+            side: ws.side,
+            winner: null,
+            kind: 'unlock',
+            upgrade: msg.upgrade,
+            scores: { ...game.scores }
+          });
+          break;
+        }
+        case 'reroll_unlocks': {
+          if (!ws.side) {
+            sendJson(ws, { type: 'error', message: 'Must join a side first' });
+            return;
+          }
+          const result = game.rerollUnlocks(ws.side);
+          if (!result.ok) {
+            sendJson(ws, { type: 'error', message: result.message || 'Reroll failed' });
+            return;
+          }
+          broadcastLobbyUpdate();
+          broadcastState();
           break;
         }
         default:

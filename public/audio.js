@@ -105,6 +105,15 @@
         case 'round_win':
           this._playRoundWin(ctx);
           break;
+        case 'slot_tick':
+          this._playSlotTick(ctx);
+          break;
+        case 'slot_lock':
+          this._playSlotLock(ctx, detail.reelIndex || 0);
+          break;
+        case 'arena_expand':
+          this._playArenaExpand(ctx);
+          break;
         default:
           break;
       }
@@ -392,6 +401,76 @@
         osc2.start(start);
         osc.stop(start + step.dur + 0.02);
         osc2.stop(start + step.dur + 0.02);
+      });
+    }
+
+    _playSlotTick(ctx) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.026);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.03);
+    }
+
+    _playSlotLock(ctx, reelIndex = 0) {
+      const now = ctx.currentTime;
+      const pitches = [659.25, 783.99, 1046.5];
+      const freq = pitches[reelIndex % pitches.length];
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.2, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    }
+
+    _playArenaExpand(ctx) {
+      const now = ctx.currentTime;
+      // Deep space breach bass sweep + klaxon warning pulse
+      const bass = ctx.createOscillator();
+      const bassGain = ctx.createGain();
+      bass.type = 'sawtooth';
+      bass.frequency.setValueAtTime(92, now);
+      bass.frequency.exponentialRampToValueAtTime(42, now + 0.9);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(600, now);
+      filter.frequency.exponentialRampToValueAtTime(140, now + 0.9);
+      bassGain.gain.setValueAtTime(0.0001, now);
+      bassGain.gain.linearRampToValueAtTime(0.32, now + 0.05);
+      bassGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+      bass.connect(filter);
+      filter.connect(bassGain);
+      bassGain.connect(this.master);
+      bass.start(now);
+      bass.stop(now + 0.98);
+
+      [0, 0.24].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(640, now + offset);
+        osc.frequency.setValueAtTime(480, now + offset + 0.09);
+        g.gain.setValueAtTime(0.0001, now + offset);
+        g.gain.linearRampToValueAtTime(0.18, now + offset + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.18);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.2);
       });
     }
   }

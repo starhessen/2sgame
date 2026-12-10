@@ -7,6 +7,8 @@
     leftHull: '#e4dcc8',
     leftShade: '#9e9583',
     leftStripe: '#c93622',
+    center: '#f0c230',
+    centerCore: '#fff9d6',
     right: '#38ff62',
     rightCore: '#e0ffe8',
     rightHull: '#c8d0d8',
@@ -62,6 +64,7 @@
       this.damageEmitAcc = 0;
       this.lastCameraSide = null;
       this.camSwitchFlash = 0;
+      this.lastCamera = { camX: 0, camY: 0, viewW: 1, viewH: 1 };
 
       this._buildShuttleSprites();
       this.resize();
@@ -69,7 +72,102 @@
 
     _buildShuttleSprites() {
       this.rebelSprite = this._renderRebelSprite();
+      this.bountySprite = this._renderBountySprite();
       this.imperialSprite = this._renderImperialSprite();
+    }
+
+    _renderBountySprite() {
+      const c = document.createElement('canvas');
+      c.width = SPRITE_SIZE;
+      c.height = SPRITE_SIZE;
+      const ctx = c.getContext('2d');
+      const s = SPRITE_UNIT;
+
+      ctx.save();
+      ctx.translate(SPRITE_SIZE / 2, SPRITE_SIZE / 2);
+
+      // Twin oversized rear ion pods + forward chin cannons
+      for (const sign of [-1, 1]) {
+        const cannonGrad = ctx.createLinearGradient(0, sign * s * 0.62 - 4, 0, sign * s * 0.62 + 4);
+        cannonGrad.addColorStop(0, '#9ba3ad');
+        cannonGrad.addColorStop(0.5, '#596069');
+        cannonGrad.addColorStop(1, '#262b30');
+        ctx.fillStyle = cannonGrad;
+        ctx.fillRect(s * 0.18, sign * s * 0.62 - s * 0.04, s * 0.72, s * 0.08);
+        ctx.fillStyle = '#f0c230';
+        ctx.fillRect(s * 0.84, sign * s * 0.62 - s * 0.035, s * 0.08, s * 0.07);
+
+        // Swept forward-angled gunship wing
+        const wingGrad = ctx.createLinearGradient(0, -s * 1.1, 0, s * 1.1);
+        wingGrad.addColorStop(0, '#adb4bd');
+        wingGrad.addColorStop(0.5, '#7e858f');
+        wingGrad.addColorStop(1, '#3d434a');
+        ctx.fillStyle = wingGrad;
+        ctx.strokeStyle = '#1e2228';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.2, sign * s * 0.28);
+        ctx.lineTo(s * 0.42, sign * s * 1.05);
+        ctx.lineTo(s * 0.64, sign * s * 0.88);
+        ctx.lineTo(s * 0.08, sign * s * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Gunmetal rear thruster pod
+        const podGrad = ctx.createLinearGradient(0, sign * s * 0.45 - 6, 0, sign * s * 0.45 + 6);
+        podGrad.addColorStop(0, '#7e858f');
+        podGrad.addColorStop(1, '#2c3138');
+        ctx.fillStyle = podGrad;
+        ctx.strokeStyle = '#1b1f24';
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(-s * 0.96, sign * s * 0.42 - s * 0.14, s * 0.56, s * 0.28);
+        ctx.strokeRect(-s * 0.96, sign * s * 0.42 - s * 0.14, s * 0.56, s * 0.28);
+      }
+
+      // Heavy armored steel main hull
+      const hullGrad = ctx.createLinearGradient(0, -s * 0.38, 0, s * 0.38);
+      hullGrad.addColorStop(0, '#c6ccd4');
+      hullGrad.addColorStop(0.45, '#8f97a3');
+      hullGrad.addColorStop(1, '#444b54');
+      ctx.fillStyle = hullGrad;
+      ctx.strokeStyle = '#20242b';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(s * 1.32, 0);
+      ctx.lineTo(s * 0.55, -s * 0.36);
+      ctx.lineTo(-s * 0.65, -s * 0.38);
+      ctx.lineTo(-s * 0.86, 0);
+      ctx.lineTo(-s * 0.65, s * 0.38);
+      ctx.lineTo(s * 0.55, s * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gold-amber bounty hull stripes
+      ctx.fillStyle = '#d99b1e';
+      ctx.fillRect(-s * 0.52, -s * 0.12, s * 0.44, s * 0.24);
+      ctx.fillRect(s * 0.72, -s * 0.07, s * 0.28, s * 0.14);
+
+      // Forward recessed visor with warm amber glint
+      ctx.fillStyle = '#14171c';
+      ctx.strokeStyle = '#4e5662';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.86, 0);
+      ctx.lineTo(s * 0.48, -s * 0.18);
+      ctx.lineTo(s * 0.16, -s * 0.15);
+      ctx.lineTo(s * 0.16, s * 0.15);
+      ctx.lineTo(s * 0.48, s * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(240, 194, 48, 0.78)';
+      ctx.fillRect(s * 0.44, -s * 0.04, s * 0.24, s * 0.08);
+
+      ctx.restore();
+      return c;
     }
 
     _renderRebelSprite() {
@@ -383,17 +481,78 @@
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
 
+    _computeCamera(state, cameraSide, localSide) {
+      const gap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
+      const screenCount = state && state.screenCount === 3 ? 3 : 2;
+      if (state && state.arenaExpanded) {
+        const ep = clamp(state.expandProgress || 0, 0, 1);
+        const viewW = 1.0 + 0.38 * ep;
+        const viewH = 1.0 + 0.38 * ep;
+        const wW = state.worldWidth || 3.6;
+        const wH = state.worldHeight || 2.2;
+        const me = state.players && state.players[localSide];
+        let focusX = wW * 0.5;
+        let focusY = wH * 0.5;
+        if (me && me.alive) {
+          focusX = me.x;
+          focusY = me.y;
+        } else if (state.players) {
+          for (const s of ['left', 'center', 'right']) {
+            if (state.players[s] && state.players[s].alive) {
+              focusX = state.players[s].x;
+              focusY = state.players[s].y;
+              break;
+            }
+          }
+        }
+        const camX = clamp(focusX - viewW * 0.5, 0, Math.max(0, wW - viewW));
+        const camY = clamp(focusY - viewH * 0.5, 0, Math.max(0, wH - viewH));
+        return { camX, camY, viewW, viewH };
+      }
+
+      const idx = cameraSide === 'left'
+        ? 0
+        : cameraSide === 'center' && screenCount === 3
+          ? 1
+          : screenCount - 1;
+      return {
+        camX: idx * (1.0 + gap),
+        camY: 0,
+        viewW: 1.0,
+        viewH: 1.0
+      };
+    }
+
+    _getUnitScale() {
+      const cam = this.lastCamera;
+      if (cam && cam.viewW > 0 && cam.viewH > 0) {
+        return Math.min(this.width / cam.viewW, this.height / cam.viewH);
+      }
+      return Math.min(this.width, this.height);
+    }
+
+    screenToWorld(normX, normY) {
+      const cam = this.lastCamera || { camX: 0, camY: 0, viewW: 1, viewH: 1 };
+      return {
+        x: cam.camX + clamp(normX, 0, 1) * cam.viewW,
+        y: cam.camY + clamp(normY, 0, 1) * cam.viewH
+      };
+    }
+
     /**
      * Converts normalized world coordinates to local screen pixels.
-     * left:  screenX = worldX * width
-     * right: screenX = (worldX - (1.0 + bezelGap)) * width
-     * both:  screenY = worldY * height
      */
     worldToScreen(worldX, worldY, viewSide, bezelGap) {
+      if (this.lastCamera) {
+        const { camX, camY, viewW, viewH } = this.lastCamera;
+        return {
+          x: ((worldX - camX) / viewW) * this.width,
+          y: ((worldY - camY) / viewH) * this.height
+        };
+      }
       const gap = Number.isFinite(bezelGap) ? bezelGap : 0.06;
-      const sx = viewSide === 'right'
-        ? (worldX - (1.0 + gap)) * this.width
-        : worldX * this.width;
+      const idx = viewSide === 'right' ? 1 : 0;
+      const sx = (worldX - idx * (1.0 + gap)) * this.width;
       const sy = worldY * this.height;
       return { x: sx, y: sy };
     }
@@ -505,6 +664,11 @@
           this.triggerShake(16, 0.34);
           break;
         }
+        case 'arena_expand': {
+          this.triggerShake(14, 0.45);
+          this._spawnShockwave(wx, wy, COLORS.amber, 0.45, 0.6);
+          break;
+        }
         default:
           break;
       }
@@ -551,17 +715,20 @@
       this.shakeTime = 0;
       this.lastCameraSide = null;
       this.camSwitchFlash = 0;
+      this.lastCamera = { camX: 0, camY: 0, viewW: 1, viewH: 1 };
     }
 
     render(state, dt, viewSide, nowMs, ownSide = viewSide) {
       const ctx = this.ctx;
-      const cameraSide = viewSide === 'right' ? 'right' : 'left';
-      const localSide = ownSide === 'right' ? 'right' : 'left';
+      const cameraSide = viewSide === 'center' ? 'center' : viewSide === 'right' ? 'right' : 'left';
+      const localSide = ownSide === 'center' ? 'center' : ownSide === 'right' ? 'right' : 'left';
       const bezelGap = state && typeof state.bezelGap === 'number' ? state.bezelGap : 0.06;
       const phase = state ? state.phase : 'lobby';
       const timeSec = nowMs * 0.001;
 
-      if (this.lastCameraSide && this.lastCameraSide !== cameraSide && phase === 'playing') {
+      this.lastCamera = this._computeCamera(state, cameraSide, localSide);
+
+      if (this.lastCameraSide && this.lastCameraSide !== cameraSide && phase === 'playing' && !(state && state.arenaExpanded)) {
         this.camSwitchFlash = 0.26;
       }
       this.lastCameraSide = cameraSide;
@@ -585,20 +752,26 @@
       ctx.clearRect(0, 0, this.width, this.height);
       ctx.translate(shakeX, shakeY);
 
-      this._drawBackground(ctx, cameraSide);
+      this._drawBackground(ctx, cameraSide, state);
 
       if (phase === 'calibration') {
         this._drawCalibrationGuides(ctx, cameraSide, bezelGap, timeSec);
       }
 
       if (state) {
+        if (state.arenaExpanded) {
+          this._drawArenaBounds(ctx, state, cameraSide, bezelGap);
+          this._drawObstacles(ctx, state.obstacles || [], cameraSide, bezelGap);
+        }
+        this._drawMines(ctx, state.mines || [], cameraSide, bezelGap, timeSec);
         this._drawPowerups(ctx, state.powerups || [], cameraSide, bezelGap, timeSec);
         this._drawDashGhosts(ctx, cameraSide, bezelGap);
         this._drawProjectiles(ctx, state.projectiles || [], cameraSide, bezelGap);
 
         if (phase !== 'calibration' && state.players) {
-          this._drawPlayer(ctx, 'left', state.players.left, cameraSide, bezelGap, timeSec, localSide);
-          this._drawPlayer(ctx, 'right', state.players.right, cameraSide, bezelGap, timeSec, localSide);
+          for (const pSide of ['left', 'center', 'right']) {
+            this._drawPlayer(ctx, pSide, state.players[pSide], cameraSide, bezelGap, timeSec, localSide);
+          }
         }
       }
 
@@ -608,9 +781,13 @@
       ctx.restore();
 
       if (state && phase === 'playing' && state.players) {
-        this._drawEnemyMarker(ctx, state.players, cameraSide, bezelGap, timeSec, localSide);
-        if (cameraSide !== localSide) {
+        this._drawEnemyMarker(ctx, state.players, cameraSide, bezelGap, timeSec, localSide, state);
+        if (cameraSide !== localSide && !state.arenaExpanded) {
           this._drawRemoteCamOverlay(ctx, state.players[localSide], cameraSide, timeSec);
+        }
+        this._drawExpansionAlert(ctx, state, timeSec);
+        if (state.arenaExpanded) {
+          this._drawMinimap(ctx, state, localSide);
         }
       }
 
@@ -651,7 +828,7 @@
         const emitDamage = this.damageEmitAcc >= 0.08;
         if (emitDamage) this.damageEmitAcc = 0;
 
-        for (const pSide of ['left', 'right']) {
+        for (const pSide of ['left', 'center', 'right']) {
           const player = state.players[pSide];
           if (!player || !player.alive) continue;
 
@@ -664,6 +841,7 @@
               facing: player.facing,
               radius: player.radius,
               aimY: player.aimY,
+              aimAngle: player.aimAngle,
               age: 0,
               duration: 0.18
             });
@@ -719,8 +897,10 @@
       }
     }
 
-    _drawBackground(ctx, side) {
-      this._drawSeamRuler(ctx, side);
+    _drawBackground(ctx, side, state) {
+      if (!state || !state.arenaExpanded) {
+        this._drawSeamRuler(ctx, side);
+      }
       this._drawCornerBrackets(ctx);
     }
 
@@ -867,15 +1047,15 @@
     }
 
     _drawDashGhosts(ctx, viewSide, bezelGap) {
-      const unitScale = Math.min(this.width, this.height);
+      const unitScale = this._getUnitScale();
       for (const g of this.dashGhosts) {
         const pos = this.worldToScreen(g.x, g.y, viewSide, bezelGap);
         if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
 
         const alpha = (1 - g.age / g.duration) * 0.35;
-        const color = g.side === 'right' ? COLORS.right : COLORS.left;
+        const color = g.side === 'right' ? COLORS.right : g.side === 'center' ? COLORS.center : COLORS.left;
         const size = g.radius * unitScale;
-        const angle = this._getPlayerAngle(g.side, g);
+        const angle = typeof g.aimAngle === 'number' ? g.aimAngle : this._getPlayerAngle(g.side, g);
         const bankScale = clamp(1 - Math.abs(g.vy || 0) * 0.22, 0.78, 1);
 
         ctx.save();
@@ -927,6 +1107,24 @@
           ctx.closePath();
           ctx.fill();
         }
+      } else if (playerSide === 'center') {
+        for (const ey of [-size * 0.42, size * 0.42]) {
+          ctx.fillStyle = player.dashActive ? 'rgba(255, 240, 175, 0.5)' : 'rgba(240, 194, 48, 0.38)';
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.94, ey - size * 0.16);
+          ctx.lineTo(-size * 0.94 - flameLen * 1.2 * flicker, ey);
+          ctx.lineTo(-size * 0.94, ey + size * 0.16);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = player.dashActive ? '#ffffff' : '#f0c230';
+          ctx.beginPath();
+          ctx.moveTo(-size * 0.95, ey - size * 0.08);
+          ctx.lineTo(-size * 0.95 - flameLen * 0.8 * flicker, ey);
+          ctx.lineTo(-size * 0.95, ey + size * 0.08);
+          ctx.closePath();
+          ctx.fill();
+        }
       } else {
         // Wide Imperial ion engine flare
         ctx.fillStyle = player.dashActive ? 'rgba(180, 240, 255, 0.52)' : 'rgba(85, 195, 255, 0.34)';
@@ -958,23 +1156,25 @@
       const pos = this.worldToScreen(player.x, player.y, viewSide, bezelGap);
       if (!this.isScreenPointVisible(pos.x, pos.y)) return;
 
-      const unitScale = Math.min(this.width, this.height);
+      const unitScale = this._getUnitScale();
       const size = player.radius * unitScale;
-      const angle = this._getPlayerAngle(playerSide, player);
+      const angle = typeof player.aimAngle === 'number' ? player.aimAngle : this._getPlayerAngle(playerSide, player);
       const bankScale = clamp(1 - Math.abs(player.vy || 0) * 0.22, 0.78, 1);
 
       ctx.save();
       ctx.translate(pos.x, pos.y);
 
       // Subtle tactical aim line for own shuttle
-      if (playerSide === ownSide && typeof player.aimY === 'number') {
+      if (playerSide === ownSide) {
         ctx.save();
         ctx.rotate(angle);
         ctx.beginPath();
         ctx.setLineDash([5, 7]);
         ctx.strokeStyle = playerSide === 'right'
-          ? 'rgba(56, 255, 98, 0.32)'
-          : 'rgba(255, 65, 38, 0.32)';
+          ? 'rgba(56, 255, 98, 0.34)'
+          : playerSide === 'center'
+            ? 'rgba(240, 194, 48, 0.34)'
+            : 'rgba(255, 65, 38, 0.34)';
         ctx.lineWidth = 1.3;
         ctx.moveTo(size * 1.55, 0);
         ctx.lineTo(size * 5.6, 0);
@@ -1067,10 +1267,37 @@
 
       this._drawThrusterPlume(ctx, playerSide, size, player, timeSec);
 
-      const sprite = playerSide === 'left' ? this.rebelSprite : this.imperialSprite;
+      const sprite = playerSide === 'left'
+        ? this.rebelSprite
+        : playerSide === 'center'
+          ? this.bountySprite
+          : this.imperialSprite;
       const drawDim = (size / SPRITE_UNIT) * SPRITE_SIZE;
       ctx.drawImage(sprite, -drawDim / 2, -drawDim / 2, drawDim, drawDim);
       ctx.restore();
+
+      // Companion wing drone
+      if (player.hasDrone && typeof player.droneX === 'number' && typeof player.droneY === 'number') {
+        const dPos = this.worldToScreen(player.droneX, player.droneY, viewSide, bezelGap);
+        const dx = dPos.x - pos.x;
+        const dy = dPos.y - pos.y;
+        const dr = Math.max(5, size * 0.32);
+        const dColor = playerSide === 'right' ? COLORS.right : playerSide === 'center' ? COLORS.center : COLORS.left;
+        ctx.save();
+        ctx.translate(dx, dy);
+        ctx.fillStyle = '#181c24';
+        ctx.strokeStyle = dColor;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, dr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = COLORS.white;
+        ctx.beginPath();
+        ctx.arc(0, 0, dr * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       // Realistic curved Fresnel deflector shield bubble
       if (player.shield > 0) {
@@ -1101,7 +1328,7 @@
     }
 
     _drawProjectiles(ctx, projectiles, viewSide, bezelGap) {
-      const unitScale = Math.min(this.width, this.height);
+      const unitScale = this._getUnitScale();
 
       for (const proj of projectiles) {
         const trail = this.projectileTrails.get(proj.id) || [
@@ -1133,7 +1360,9 @@
               ? COLORS.homing
               : proj.owner === 'right'
                 ? COLORS.right
-                : COLORS.left;
+                : proj.owner === 'center'
+                  ? COLORS.center
+                  : COLORS.left;
         const core = isCalib
           ? COLORS.calibrationCore
           : isMega
@@ -1142,7 +1371,9 @@
               ? COLORS.homingCore
               : proj.owner === 'right'
                 ? COLORS.rightCore
-                : COLORS.leftCore;
+                : proj.owner === 'center'
+                  ? COLORS.centerCore
+                  : COLORS.leftCore;
         const rad = Math.max(4, proj.radius * unitScale);
 
         ctx.save();
@@ -1232,7 +1463,7 @@
     }
 
     _drawPowerups(ctx, powerups, viewSide, bezelGap, timeSec) {
-      const unitScale = Math.min(this.width, this.height);
+      const unitScale = this._getUnitScale();
       const codeMap = {
         shield: 'SHD',
         rapid: 'RPD',
@@ -1290,7 +1521,7 @@
     }
 
     _drawShockwaves(ctx, viewSide, bezelGap) {
-      const unitScale = Math.min(this.width, this.height);
+      const unitScale = this._getUnitScale();
       for (const sw of this.shockwaves) {
         const pos = this.worldToScreen(sw.x, sw.y, viewSide, bezelGap);
         if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
@@ -1370,170 +1601,324 @@
       ctx.restore();
     }
 
-    _drawEnemyMarker(ctx, players, viewSide, bezelGap, timeSec, ownSide = viewSide) {
-      const enemySide = ownSide === 'left' ? 'right' : 'left';
-      const enemy = players[enemySide];
-      if (!enemy || !enemy.alive) return;
+    _drawEnemyMarker(ctx, players, viewSide, bezelGap, timeSec, ownSide = viewSide, state = null) {
+      const activeList = state && Array.isArray(state.activeSides) ? state.activeSides : ['left', 'right'];
+      const cam = this.lastCamera || { camX: 0, camY: 0, viewW: 1, viewH: 1 };
 
-      // Hide edge marker when the opponent is currently visible on the active camera screen
-      const enemyPos = this.worldToScreen(enemy.x, enemy.y, viewSide, bezelGap);
-      if (enemyPos.x >= 0 && enemyPos.x <= this.width) return;
+      for (const enemySide of activeList) {
+        if (enemySide === ownSide) continue;
+        const enemy = players[enemySide];
+        if (!enemy || !enemy.alive) continue;
 
-      const color = enemySide === 'right' ? COLORS.right : COLORS.left;
-      const core = enemySide === 'right' ? COLORS.rightCore : COLORS.leftCore;
-      const rgbaBase = enemySide === 'right' ? '56, 255, 98' : '255, 65, 38';
+        const enemyPos = this.worldToScreen(enemy.x, enemy.y, viewSide, bezelGap);
+        if (
+          enemyPos.x >= 0 &&
+          enemyPos.x <= this.width &&
+          enemyPos.y >= 0 &&
+          enemyPos.y <= this.height
+        ) {
+          continue;
+        }
 
-      const gap = Number.isFinite(bezelGap) ? bezelGap : 0.06;
-      const edgeX = viewSide === 'left' ? this.width : 0;
-      const inward = viewSide === 'left' ? -1 : 1;
-      const ey = clamp(enemy.y * this.height, 36, this.height - 36);
+        const color = enemySide === 'right' ? COLORS.right : enemySide === 'center' ? COLORS.center : COLORS.left;
+        const core = enemySide === 'right' ? COLORS.rightCore : enemySide === 'center' ? COLORS.centerCore : COLORS.leftCore;
+        const rgbaBase = enemySide === 'right' ? '56, 255, 98' : enemySide === 'center' ? '240, 194, 48' : '255, 65, 38';
 
-      // 0 = right at the seam, 1 = at the far outer edge of opponent's screen
-      const depth = enemySide === 'right'
-        ? clamp((enemy.x - (1.0 + gap)) / 1.0, 0, 1)
-        : clamp((1.0 - enemy.x) / 1.0, 0, 1);
+        const cx = this.width * 0.5;
+        const cy = this.height * 0.5;
+        const dirX = enemyPos.x - cx;
+        const dirY = enemyPos.y - cy;
+        const angleToEnemy = Math.atan2(dirY, dirX);
 
-      const pulse = 0.78 + 0.22 * Math.sin(timeSec * 6);
+        const padX = 20;
+        const padY = 48;
+        const halfW = Math.max(40, cx - padX);
+        const halfH = Math.max(40, cy - padY);
+        const scaleX = Math.abs(dirX) > 1e-4 ? halfW / Math.abs(dirX) : Infinity;
+        const scaleY = Math.abs(dirY) > 1e-4 ? halfH / Math.abs(dirY) : Infinity;
+        const edgeScale = Math.min(scaleX, scaleY);
+        const arrowX = clamp(cx + dirX * edgeScale, padX, this.width - padX);
+        const arrowY = clamp(cy + dirY * edgeScale, padY, this.height - padY);
 
-      ctx.save();
+        const isLeftEdge = arrowX <= padX + 4;
+        const isRightEdge = arrowX >= this.width - padX - 4;
+        const inward = isRightEdge ? -1 : isLeftEdge ? 1 : 0;
+        const pulse = 0.78 + 0.22 * Math.sin(timeSec * 6);
 
-      // 1. Fading horizontal targeting-computer sightline from seam edge
-      const sightEndX = edgeX + inward * 140;
-      const sightGrad = ctx.createLinearGradient(edgeX, ey, sightEndX, ey);
-      sightGrad.addColorStop(0, `rgba(${rgbaBase}, 0.42)`);
-      sightGrad.addColorStop(1, `rgba(${rgbaBase}, 0)`);
-      ctx.save();
-      ctx.strokeStyle = sightGrad;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(edgeX, ey);
-      ctx.lineTo(sightEndX, ey);
-      ctx.stroke();
-      ctx.restore();
-
-      // 2. Sharp vertical seam lock bar along inner monitor border
-      const barX = edgeX + inward * 3;
-      const barHalfH = enemy.dashActive ? 36 : 28;
-      ctx.save();
-      ctx.strokeStyle = enemy.dashActive ? COLORS.white : color;
-      ctx.globalAlpha = 0.25;
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      ctx.moveTo(barX, ey - barHalfH);
-      ctx.lineTo(barX, ey + barHalfH);
-      ctx.stroke();
-      ctx.globalAlpha = enemy.dashActive ? 1 : pulse;
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.restore();
-
-      // 3. Outward-pointing targeting chevron toward opponent screen
-      const arrowX = edgeX + inward * 20;
-      const outDir = -inward;
-      const arrowSize = 11;
-
-      if (enemy.shield > 0) {
         ctx.save();
-        ctx.strokeStyle = COLORS.shield;
+
+        if (inward !== 0) {
+          const edgeX = isRightEdge ? this.width : 0;
+          const barX = edgeX + inward * 3;
+          const barHalfH = enemy.dashActive ? 34 : 26;
+          ctx.strokeStyle = enemy.dashActive ? COLORS.white : color;
+          ctx.globalAlpha = 0.25;
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.moveTo(barX, arrowY - barHalfH);
+          ctx.lineTo(barX, arrowY + barHalfH);
+          ctx.stroke();
+          ctx.globalAlpha = enemy.dashActive ? 1 : pulse;
+          ctx.lineWidth = 3.5;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        const arrowSize = 11;
+        if (enemy.shield > 0) {
+          ctx.strokeStyle = COLORS.shield;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(arrowX, arrowY, arrowSize + 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.save();
+        ctx.translate(arrowX, arrowY);
+        ctx.rotate(angleToEnemy);
+        ctx.fillStyle = '#0d1015';
+        ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(arrowX, ey, arrowSize + 6, 0, Math.PI * 2);
+        ctx.moveTo(arrowSize, 0);
+        ctx.lineTo(-arrowSize * 0.72, -arrowSize * 0.82);
+        ctx.lineTo(-arrowSize * 0.35, 0);
+        ctx.lineTo(-arrowSize * 0.72, arrowSize * 0.82);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.moveTo(arrowSize * 0.55, 0);
+        ctx.lineTo(-arrowSize * 0.28, -arrowSize * 0.3);
+        ctx.lineTo(-arrowSize * 0.28, arrowSize * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        const offsetX = isRightEdge ? -52 : isLeftEdge ? 52 : 0;
+        const offsetY = arrowY < 90 ? 34 : arrowY > this.height - 90 ? -34 : 0;
+        const boxCx = clamp(arrowX + offsetX, 42, this.width - 42);
+        const boxCy = clamp(arrowY + (inward !== 0 ? 0 : offsetY), 44, this.height - 44);
+        const boxW = 58;
+        const boxH = 26;
+        const boxLeft = boxCx - boxW / 2;
+        const boxTop = boxCy - boxH / 2;
+
+        ctx.fillStyle = 'rgba(13, 16, 21, 0.9)';
+        ctx.strokeStyle = `rgba(${rgbaBase}, 0.65)`;
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(boxLeft, boxTop, boxW, boxH);
+        ctx.strokeRect(boxLeft, boxTop, boxW, boxH);
+
+        const myP = players[ownSide];
+        const distVal = myP && myP.alive
+          ? Math.hypot(enemy.x - myP.x, enemy.y - myP.y).toFixed(1)
+          : Math.abs(enemy.x - (cam.camX + cam.viewW * 0.5)).toFixed(1);
+        ctx.fillStyle = color;
+        ctx.font = '700 9px "Courier New", "Consolas", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${enemySide === 'left' ? 'REB' : enemySide === 'center' ? 'BNT' : 'IMP'} ${distVal}`, boxCx, boxTop + 9);
+
+        const maxHp = Math.max(1, enemy.maxHp || 5);
+        const hp = clamp(enemy.hp ?? maxHp, 0, maxHp);
+        const pipW = 4;
+        const pipH = 4;
+        const pipStep = 7;
+        const pipsStartX = boxCx - ((maxHp - 1) * pipStep) / 2;
+        const pipY = boxTop + 18;
+        for (let i = 0; i < maxHp; i += 1) {
+          const px = pipsStartX + i * pipStep - pipW / 2;
+          if (i < hp) {
+            ctx.fillStyle = color;
+            ctx.fillRect(px, pipY - pipH / 2, pipW, pipH);
+          } else {
+            ctx.strokeStyle = `rgba(${rgbaBase}, 0.4)`;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px, pipY - pipH / 2, pipW, pipH);
+          }
+        }
+
         ctx.restore();
       }
+    }
 
+    _drawArenaBounds(ctx, state, viewSide, bezelGap) {
+      const tl = this.worldToScreen(0, 0, viewSide, bezelGap);
+      const br = this.worldToScreen(state.worldWidth, state.worldHeight, viewSide, bezelGap);
       ctx.save();
-      ctx.translate(arrowX, ey);
-      ctx.fillStyle = '#0d1015';
-      ctx.strokeStyle = color;
+      ctx.strokeStyle = 'rgba(240, 194, 48, 0.35)';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(outDir * arrowSize, 0);
-      ctx.lineTo(-outDir * arrowSize * 0.72, -arrowSize * 0.82);
-      ctx.lineTo(-outDir * arrowSize * 0.35, 0);
-      ctx.lineTo(-outDir * arrowSize * 0.72, arrowSize * 0.82);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = core;
-      ctx.beginPath();
-      ctx.moveTo(outDir * arrowSize * 0.55, 0);
-      ctx.lineTo(-outDir * arrowSize * 0.28, -arrowSize * 0.3);
-      ctx.lineTo(-outDir * arrowSize * 0.28, arrowSize * 0.3);
-      ctx.closePath();
-      ctx.fill();
+      ctx.setLineDash([12, 8]);
+      ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
       ctx.restore();
+    }
 
-      // 4. Retro square-cornered targeting computer bracket (depth + hull pips)
-      const boxW = 60;
-      const boxH = 30;
-      const boxCx = edgeX + inward * 64;
-      const boxLeft = boxCx - boxW / 2;
-      const boxTop = ey - boxH / 2;
+    _drawObstacles(ctx, obstacles, viewSide, bezelGap) {
+      const unitScale = this._getUnitScale();
+      for (const ob of obstacles) {
+        const pos = this.worldToScreen(ob.x, ob.y, viewSide, bezelGap);
+        const r = ob.radius * unitScale;
+        if (!this.isScreenPointVisible(pos.x, pos.y, r + 40)) continue;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.rotate(ob.angle || 0);
+
+        const grad = ctx.createLinearGradient(-r, -r, r, r);
+        grad.addColorStop(0, '#8d867e');
+        grad.addColorStop(0.55, '#59544e');
+        grad.addColorStop(1, '#292724');
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = '#1f1d1b';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        const verts = 9;
+        for (let i = 0; i < verts; i += 1) {
+          const a = (i / verts) * Math.PI * 2;
+          const bump = 0.84 + 0.22 * Math.sin(i * 2.7 + ob.id);
+          const vx = Math.cos(a) * r * bump;
+          const vy = Math.sin(a) * r * bump;
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(22, 20, 18, 0.45)';
+        ctx.beginPath();
+        ctx.arc(-r * 0.28, -r * 0.18, r * 0.22, 0, Math.PI * 2);
+        ctx.arc(r * 0.25, r * 0.26, r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    _drawMines(ctx, mines, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const m of mines) {
+        const pos = this.worldToScreen(m.x, m.y, viewSide, bezelGap);
+        if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
+
+        const r = Math.max(7, m.radius * unitScale);
+        const ownerColor = m.owner === 'right' ? COLORS.right : m.owner === 'center' ? COLORS.center : COLORS.left;
+        const pulse = 0.65 + 0.35 * Math.sin(timeSec * 8 + m.id);
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        if (m.armed) {
+          ctx.strokeStyle = ownerColor;
+          ctx.globalAlpha = 0.26 * pulse;
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 3.4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#20242b';
+        ctx.strokeStyle = m.armed ? ownerColor : '#7e858f';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = m.armed ? ownerColor : '#7e858f';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.28 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    _drawExpansionAlert(ctx, state, timeSec) {
+      const t = state.roundTime || 0;
+      let text = '';
+      let color = COLORS.amber;
+      if (!state.arenaExpanded && t >= 17 && t < 20) {
+        const rem = Math.ceil(20 - t);
+        text = `OPEN SPACE BREACH IN ${rem}s`;
+        color = COLORS.left;
+      } else if (state.arenaExpanded && t < 23.5) {
+        text = 'OPEN SPACE AKTIV // FREIER FLUG & ASTEROIDEN';
+        color = COLORS.amber;
+      }
+      if (!text) return;
+
+      const blink = 0.65 + 0.35 * Math.sin(timeSec * 12);
+      ctx.save();
+      ctx.globalAlpha = blink;
+      ctx.font = '700 12px "Courier New", "Consolas", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = color;
+      ctx.fillText(text, this.width * 0.5, 86);
+      ctx.restore();
+    }
+
+    _drawMinimap(ctx, state, localSide) {
+      const wW = state.worldWidth || 3.6;
+      const wH = state.worldHeight || 2.2;
+      const mapW = 152;
+      const mapH = Math.round(mapW * (wH / wW));
+      const mx = this.width - mapW - 18;
+      const my = this.height - mapH - 18;
 
       ctx.save();
-      ctx.fillStyle = 'rgba(13, 16, 21, 0.9)';
-      ctx.strokeStyle = `rgba(${rgbaBase}, 0.65)`;
-      ctx.lineWidth = 1.4;
-      ctx.fillRect(boxLeft, boxTop, boxW, boxH);
-      ctx.strokeRect(boxLeft, boxTop, boxW, boxH);
+      ctx.fillStyle = 'rgba(6, 7, 10, 0.82)';
+      ctx.strokeStyle = 'rgba(240, 194, 48, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(mx, my, mapW, mapH);
+      ctx.strokeRect(mx, my, mapW, mapH);
 
-      ctx.strokeStyle = COLORS.amber;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(boxLeft, boxTop + 5);
-      ctx.lineTo(boxLeft, boxTop);
-      ctx.lineTo(boxLeft + 5, boxTop);
-      ctx.moveTo(boxLeft + boxW - 5, boxTop);
-      ctx.lineTo(boxLeft + boxW, boxTop);
-      ctx.lineTo(boxLeft + boxW, boxTop + 5);
-      ctx.moveTo(boxLeft, boxTop + boxH - 5);
-      ctx.lineTo(boxLeft, boxTop + boxH);
-      ctx.lineTo(boxLeft + 5, boxTop + boxH);
-      ctx.moveTo(boxLeft + boxW - 5, boxTop + boxH);
-      ctx.lineTo(boxLeft + boxW, boxTop + boxH);
-      ctx.lineTo(boxLeft + boxW, boxTop + boxH - 5);
-      ctx.stroke();
-
-      const trackW = 40;
-      const trackY = ey - 6;
-      const seamEndX = boxCx - inward * (trackW / 2);
-      const farEndX = boxCx + inward * (trackW / 2);
-
-      ctx.strokeStyle = 'rgba(229, 222, 201, 0.3)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(seamEndX, trackY);
-      ctx.lineTo(farEndX, trackY);
-      ctx.stroke();
-
-      const dotX = seamEndX + (farEndX - seamEndX) * depth;
-      ctx.fillStyle = color;
-      ctx.fillRect(dotX - 3, trackY - 3, 6, 6);
-
-      const maxHp = Math.max(1, enemy.maxHp || 5);
-      const hp = clamp(enemy.hp ?? maxHp, 0, maxHp);
-      const pipW = 5;
-      const pipH = 5;
-      const pipStep = 8;
-      const pipsStartX = boxCx - ((maxHp - 1) * pipStep) / 2;
-      const pipY = ey + 6;
-
-      for (let i = 0; i < maxHp; i += 1) {
-        const px = pipsStartX + i * pipStep - pipW / 2;
-        if (i < hp) {
-          ctx.fillStyle = color;
-          ctx.fillRect(px, pipY - pipH / 2, pipW, pipH);
-        } else {
-          ctx.strokeStyle = `rgba(${rgbaBase}, 0.4)`;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(px, pipY - pipH / 2, pipW, pipH);
-        }
+      const cam = this.lastCamera;
+      if (cam) {
+        ctx.strokeStyle = 'rgba(223, 216, 195, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(
+          mx + (cam.camX / wW) * mapW,
+          my + (cam.camY / wH) * mapH,
+          (cam.viewW / wW) * mapW,
+          (cam.viewH / wH) * mapH
+        );
       }
 
-      ctx.restore();
+      ctx.fillStyle = 'rgba(140, 134, 126, 0.6)';
+      for (const ob of state.obstacles || []) {
+        ctx.beginPath();
+        ctx.arc(
+          mx + (ob.x / wW) * mapW,
+          my + (ob.y / wH) * mapH,
+          Math.max(1.5, (ob.radius / wW) * mapW),
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+
+      ctx.fillStyle = '#5cc8ff';
+      for (const pu of state.powerups || []) {
+        ctx.fillRect(mx + (pu.x / wW) * mapW - 1.5, my + (pu.y / wH) * mapH - 1.5, 3, 3);
+      }
+
+      for (const s of state.activeSides || ['left', 'right']) {
+        const p = state.players && state.players[s];
+        if (!p || !p.alive) continue;
+        ctx.fillStyle = s === 'right' ? COLORS.right : s === 'center' ? COLORS.center : COLORS.left;
+        const px = mx + (p.x / wW) * mapW;
+        const py = my + (p.y / wH) * mapH;
+        ctx.beginPath();
+        ctx.arc(px, py, s === localSide ? 3.5 : 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = 'rgba(240, 194, 48, 0.72)';
+      ctx.font = '700 8px "Courier New", "Consolas", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('SECTOR RADAR', mx + 4, my + 9);
       ctx.restore();
     }
 

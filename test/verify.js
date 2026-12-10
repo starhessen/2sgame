@@ -241,41 +241,44 @@ async function run() {
       '3-player playing state'
     );
     assert.strictEqual(state3p.screenCount, 3);
-    assert.ok(Math.abs(state3p.worldWidth - 3.24) < 1e-6);
+    assert.strictEqual(state3p.arenaExpanded, true);
+    assert.ok(state3p.worldWidth >= 4.2 - 1e-6, `Expected 3P open-world width >= 4.2, got ${state3p.worldWidth}`);
     assert.deepStrictEqual(state3p.sectorOrder, ['left', 'right', 'center']);
-    assert.strictEqual(state3p.currentMiddleSide, 'right');
     assert.strictEqual(state3p.players.center.alive, true);
+    assert.ok(state3p.players.left.x < 1.0 && state3p.players.right.x > 3.0 && state3p.players.center.y < 0.6);
     assert.strictEqual(state3p.unlocks.left.length, 0);
-    console.log('[PASS] 3-player mode (worldWidth=3.24, default order PC1|PC2|PC3) & start_match unlock reset');
+    console.log('[PASS] 3-player symmetric triangle Open-World & start_match unlock reset');
 
-    // 8. Test 17 slot upgrades, configurable middle-player order, open_world immediate start, & 15s expansion
+    // 8. Test 17 slot upgrades, 3P Classic Ring wrap-around, & 2P 15s auto-expansion
     assert.strictEqual(UNLOCK_CATALOG.length, 17, 'Expected 17 unlocks in catalog');
 
-    const simMid = new GameEngine();
-    simMid.setMiddleMode('left');
-    simMid.startMatch(true, { left: true, center: true, right: true });
-    assert.deepStrictEqual(simMid.sectorOrder, ['center', 'left', 'right']);
-    assert.strictEqual(simMid.currentMiddleSide, 'left');
-
-    simMid.setMiddleMode('rotate');
-    simMid.startMatch(true, { left: true, center: true, right: true });
-    assert.strictEqual(simMid.currentMiddleSide, 'right');
-    simMid.rematch({ left: true, center: true, right: true });
-    assert.strictEqual(simMid.currentMiddleSide, 'center');
-    simMid.rematch({ left: true, center: true, right: true });
-    assert.strictEqual(simMid.currentMiddleSide, 'left');
-
-    const simOw = new GameEngine();
-    simOw.setGameMode('open_world');
-    simOw.startMatch(true, { left: true, center: true, right: true });
-    assert.strictEqual(simOw.arenaExpanded, true);
-    assert.strictEqual(simOw.portals.length, 2);
-    assert.strictEqual(simOw.obstacles.length, 9);
-    assert.strictEqual(simOw.obstacles[0].hp, 3);
-    console.log('[PASS] 14 unlocks, middleMode order/rotation & immediate open_world mode');
+    const simRing = new GameEngine();
+    simRing.setGameMode('classic');
+    simRing.startMatch(true, { left: true, center: true, right: true });
+    assert.strictEqual(simRing.arenaExpanded, false);
+    assert.ok(Math.abs(simRing.worldWidth - 3.12) < 1e-6, `Expected 3P ring width 3.12, got ${simRing.worldWidth}`);
+    assert.strictEqual(simRing.getState().ringWrap, true);
+    simRing.projectiles = [{
+      id: 801,
+      owner: 'left',
+      kind: 'laser',
+      x: 0.01,
+      y: 0.5,
+      prevX: 0.03,
+      prevY: 0.5,
+      vx: -1.5,
+      vy: 0,
+      radius: 0.012,
+      damage: 1,
+      bounces: 0,
+      maxBounces: 3
+    }];
+    simRing.step(1 / 60);
+    assert.ok(simRing.projectiles.length === 1 && simRing.projectiles[0].x > 3.0, 'Projectile should wrap from left edge to right edge in 3P Ring mode');
+    console.log('[PASS] 17 unlocks & 3P Classic Ring 360-degree wrap-around');
 
     const sim = new GameEngine();
-    sim.startMatch(true, { left: true, center: true, right: true });
+    sim.startMatch(true, { left: true, right: true });
     let sawExpandEvent = false;
     for (let i = 0; i < 60 * 24; i += 1) {
       const { events } = sim.step(1 / 60);
@@ -289,7 +292,7 @@ async function run() {
     assert.ok(sim.worldWidth >= 4.2 - 1e-6, `Expected expanded worldWidth >= 4.2, got ${sim.worldWidth}`);
     assert.ok(sim.obstacles.length > 0, 'Expected drifting asteroid obstacles');
     assert.strictEqual(sim.portals.length, 2, 'Expected 2 linked portals in expanded Open World');
-    console.log('[PASS] open-world auto-expansion:', {
+    console.log('[PASS] 2P open-world auto-expansion:', {
       worldWidth: sim.worldWidth.toFixed(2),
       worldHeight: sim.worldHeight.toFixed(2),
       obstacles: sim.obstacles.length,

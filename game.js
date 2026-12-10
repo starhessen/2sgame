@@ -6,7 +6,6 @@ const MAX_BEZEL_GAP = 0.25;
 
 const ALL_SIDES = ['left', 'center', 'right'];
 const GAME_MODES = ['auto_expand', 'open_world', 'classic'];
-const MIDDLE_MODES = ['right', 'center', 'left', 'rotate'];
 
 const PLAYER_RADIUS = 0.032;
 const WALL_MARGIN = 0.02;
@@ -289,9 +288,6 @@ class GameEngine {
     this.activeSides = ['left', 'right'];
 
     this.gameMode = 'auto_expand';
-    this.middleMode = 'right';
-    this.rotateIndex = 0;
-    this.currentMiddleSide = 'right';
     this.sectorOrder = ['left', 'right'];
 
     this.worldWidth = this.baseWorldWidth();
@@ -352,39 +348,7 @@ class GameEngine {
   }
 
   _computeSectorOrder() {
-    if (this.screenCount === 2) {
-      this.currentMiddleSide = 'right';
-      return ['left', 'right'];
-    }
-    const rotateSeq = ['right', 'center', 'left'];
-    const mid =
-      this.middleMode === 'rotate'
-        ? rotateSeq[this.rotateIndex % rotateSeq.length]
-        : ALL_SIDES.includes(this.middleMode)
-          ? this.middleMode
-          : 'right';
-    this.currentMiddleSide = mid;
-    const others = ALL_SIDES.filter((s) => s !== mid);
-    return [others[0], mid, others[1]];
-  }
-
-  _refreshSectorOrder() {
-    const prevOrder = this.sectorOrder.slice();
-    this.sectorOrder = this._computeSectorOrder();
-    if (!this.arenaExpanded) {
-      for (const side of this.activeSides) {
-        const p = this.players[side];
-        if (!p) continue;
-        const oldIdx = prevOrder.indexOf(side);
-        const newIdx = this._getScreenIndex(side);
-        if (oldIdx >= 0 && oldIdx !== newIdx) {
-          const relX = p.x - oldIdx * (1.0 + this.bezelGap);
-          p.x = newIdx * (1.0 + this.bezelGap) + relX;
-          p.facing = newIdx === this.screenCount - 1 ? -1 : 1;
-        }
-        this._clampPlayerPosition(side, p);
-      }
-    }
+    return this.screenCount === 3 ? ['left', 'right', 'center'] : ['left', 'right'];
   }
 
   _getScreenIndex(side) {
@@ -400,13 +364,15 @@ class GameEngine {
     const screenIdx = this._getScreenIndex(side);
     const screenLeft = screenIdx * (1.0 + this.bezelGap);
     let startX = screenLeft + 0.5;
-    let facing = 1;
-    if (screenIdx === 0) {
-      startX = screenLeft + 0.15;
-      facing = 1;
-    } else if (screenIdx === this.screenCount - 1) {
-      startX = screenLeft + 0.85;
-      facing = -1;
+    let facing = screenIdx === this.screenCount - 1 ? -1 : 1;
+    if (this.screenCount === 2) {
+      if (screenIdx === 0) {
+        startX = screenLeft + 0.15;
+        facing = 1;
+      } else {
+        startX = screenLeft + 0.85;
+        facing = -1;
+      }
     }
 
     if (typeof customX === 'number') {
@@ -536,17 +502,6 @@ class GameEngine {
       this.gameMode = mode;
     }
     return this.gameMode;
-  }
-
-  /**
-   * Sets which player occupies the center monitor in 3-player mode.
-   */
-  setMiddleMode(mode) {
-    if (MIDDLE_MODES.includes(mode)) {
-      this.middleMode = mode;
-      this._refreshSectorOrder();
-    }
-    return this.middleMode;
   }
 
   /**
@@ -750,7 +705,6 @@ class GameEngine {
       this.pendingUnlocks = { left: 0, center: 0, right: 0 };
       this.unlockOffers = { left: [], center: [], right: [] };
       this.rerollsLeft = { left: 0, center: 0, right: 0 };
-      this.rotateIndex = 0;
       this.screenCount = takenSides && takenSides.center ? 3 : 2;
     } else if (takenSides && takenSides.center) {
       this.screenCount = 3;
@@ -776,7 +730,11 @@ class GameEngine {
     this.nextPowerupIndex = 0;
     this.obstacleRespawnTimer = 0;
 
-    if (this.gameMode === 'open_world') {
+    const startInOpenWorld =
+      this.gameMode === 'open_world' ||
+      (this.screenCount === 3 && this.gameMode !== 'classic');
+
+    if (startInOpenWorld) {
       const targetW = Math.max(OPEN_WORLD_WIDTH, this.baseWorldWidth() * 1.45);
       const targetH = EXPANDED_HEIGHT;
       this.arenaExpanded = true;
@@ -784,22 +742,37 @@ class GameEngine {
       this.worldWidth = targetW;
       this.worldHeight = targetH;
 
-      const slotX =
-        this.screenCount === 3
-          ? [0.45, targetW * 0.5, targetW - 0.45]
-          : [0.45, targetW - 0.45];
-
       this.players = {
         left: this._createPlayer('left', false),
         center: this._createPlayer('center', false),
         right: this._createPlayer('right', false)
       };
-      for (let i = 0; i < this.sectorOrder.length; i += 1) {
-        const s = this.sectorOrder[i];
-        const p = this._createPlayer(s, true, slotX[i], targetH * 0.5);
-        p.facing = i === this.sectorOrder.length - 1 ? -1 : 1;
-        p.aimAngle = p.facing >= 0 ? 0 : Math.PI;
-        this.players[s] = p;
+
+      if (this.screenCount === 3) {
+        const triSpawns = {
+          left: { x: 0.55, y: targetH - 0.55, facing: 1 },
+          right: { x: targetW - 0.55, y: targetH - 0.55, facing: -1 },
+          center: { x: targetW * 0.5, y: 0.3, facing: 1 }
+        };
+        const cx = targetW * 0.5;
+        const cy = targetH * 0.52;
+        for (const s of this.activeSides) {
+          const sp = triSpawns[s];
+          const p = this._createPlayer(s, true, sp.x, sp.y);
+          p.facing = sp.facing;
+          p.aimAngle = Math.atan2(cy - p.y, cx - p.x);
+          this.players[s] = p;
+        }
+      } else {
+        const pLeft = this._createPlayer('left', true, 0.45, targetH * 0.5);
+        pLeft.facing = 1;
+        pLeft.aimAngle = 0;
+        this.players.left = pLeft;
+
+        const pRight = this._createPlayer('right', true, targetW - 0.45, targetH * 0.5);
+        pRight.facing = -1;
+        pRight.aimAngle = Math.PI;
+        this.players.right = pRight;
       }
 
       this._spawnObstacles(targetW, targetH);
@@ -823,9 +796,6 @@ class GameEngine {
    * Starts next round while keeping accumulated scores and unlocked techs.
    */
   rematch(takenSides = null) {
-    if (this.middleMode === 'rotate' && this.screenCount === 3) {
-      this.rotateIndex = (this.rotateIndex + 1) % 3;
-    }
     this.startMatch(false, takenSides);
   }
 
@@ -887,9 +857,9 @@ class GameEngine {
     }
 
     if (this.arenaExpanded) {
+      this._updateOpenWorldLandmarks(dt, events);
       this._updateObstacles(dt);
       this._updatePortals(dt, events);
-      this._updateOpenWorldLandmarks(dt, events);
     }
 
     this._updateBlackHoles(dt, events);
@@ -957,15 +927,15 @@ class GameEngine {
       {
         id: idA,
         targetId: idB,
-        x: targetW * 0.24,
-        y: targetH * 0.28,
+        x: targetW * 0.18,
+        y: targetH * 0.3,
         radius: PORTAL_RADIUS
       },
       {
         id: idB,
         targetId: idA,
-        x: targetW * 0.76,
-        y: targetH * 0.72,
+        x: targetW * 0.82,
+        y: targetH * 0.3,
         radius: PORTAL_RADIUS
       }
     ];
@@ -974,15 +944,15 @@ class GameEngine {
   _spawnOpenWorldLandmarks(targetW, targetH) {
     this.nebulaZones = [
       { id: 1, kind: 'amber', x: targetW * 0.3, y: targetH * 0.72, r: NEBULA_RADIUS },
-      { id: 2, kind: 'teal', x: targetW * 0.7, y: targetH * 0.28, r: NEBULA_RADIUS }
+      { id: 2, kind: 'teal', x: targetW * 0.7, y: targetH * 0.72, r: NEBULA_RADIUS }
     ];
     this.boostGates = [
-      { id: 1, x: targetW * 0.5, y: targetH * 0.2, r: BOOST_GATE_RADIUS, angle: 0 },
-      { id: 2, x: targetW * 0.5, y: targetH * 0.8, r: BOOST_GATE_RADIUS, angle: Math.PI }
+      { id: 1, x: targetW * 0.34, y: targetH * 0.3, r: BOOST_GATE_RADIUS, angle: 0 },
+      { id: 2, x: targetW * 0.66, y: targetH * 0.3, r: BOOST_GATE_RADIUS, angle: Math.PI }
     ];
     this.sectorBeacon = {
       x: targetW * 0.5,
-      y: targetH * 0.5,
+      y: targetH * 0.52,
       r: BEACON_RADIUS,
       owner: null,
       progress: 0,
@@ -1331,9 +1301,9 @@ class GameEngine {
     }
 
     const nearest = this._findNearestEnemy(side, player, true);
-    const isMiddle3P = this.screenCount === 3 && side === this.currentMiddleSide;
+    const freeAim360 = this.arenaExpanded || this.screenCount === 3;
 
-    if (this.arenaExpanded || isMiddle3P || player.wormhole > 0) {
+    if (freeAim360 || player.wormhole > 0) {
       if (nearest) {
         player.facing = nearest.player.x >= player.x ? 1 : -1;
       }
@@ -1341,7 +1311,7 @@ class GameEngine {
       player.facing = screenIdx === this.screenCount - 1 ? -1 : 1;
     }
 
-    if (this.arenaExpanded || isMiddle3P) {
+    if (freeAim360) {
       if (input.aimWorld) {
         const dx = input.aimWorld.x - player.x;
         const dy = input.aimWorld.y - player.y;
@@ -2200,7 +2170,19 @@ class GameEngine {
         }
       }
 
-      if (destroyed || proj.x < -0.05 || proj.x > this.worldWidth + 0.05) {
+      if (destroyed) {
+        continue;
+      }
+      if (this.screenCount === 3 && !this.arenaExpanded && proj.owner !== 'calibration') {
+        if (proj.x < 0 || proj.x > this.worldWidth) {
+          proj.wraps = (proj.wraps || 0) + 1;
+          if (proj.wraps > 2) {
+            continue;
+          }
+          proj.x = ((proj.x % this.worldWidth) + this.worldWidth) % this.worldWidth;
+          proj.prevX = proj.x;
+        }
+      } else if (proj.x < -0.05 || proj.x > this.worldWidth + 0.05) {
         continue;
       }
 
@@ -2433,8 +2415,7 @@ class GameEngine {
       activeSides: this.activeSides,
       sectorOrder: [...this.sectorOrder],
       gameMode: this.gameMode,
-      middleMode: this.middleMode,
-      currentMiddleSide: this.currentMiddleSide,
+      ringWrap: this.screenCount === 3 && !this.arenaExpanded,
       phase: this.phase,
       bezelGap: this.bezelGap,
       scores: { left: this.scores.left, center: this.scores.center, right: this.scores.right },
@@ -2537,8 +2518,7 @@ class GameEngine {
       activeSides: this.activeSides,
       sectorOrder: [...this.sectorOrder],
       gameMode: this.gameMode,
-      middleMode: this.middleMode,
-      currentMiddleSide: this.currentMiddleSide,
+      ringWrap: this.screenCount === 3 && !this.arenaExpanded,
       expandTriggerSec: EXPAND_TRIGGER_SEC,
       bezelGap: this.bezelGap,
       worldWidth: r4(this.worldWidth),
@@ -2680,7 +2660,6 @@ module.exports = {
   GameEngine,
   ALL_SIDES,
   GAME_MODES,
-  MIDDLE_MODES,
   UNLOCK_CATALOG,
   POWERUP_KINDS,
   DEFAULT_BEZEL_GAP,

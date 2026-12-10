@@ -57,13 +57,9 @@
   const statusSideLeft = document.getElementById('status-side-left');
   const statusSideCenter = document.getElementById('status-side-center');
   const statusSideRight = document.getElementById('status-side-right');
-  const midTagLeft = document.getElementById('mid-tag-left');
-  const midTagRight = document.getElementById('mid-tag-right');
-  const midTagCenter = document.getElementById('mid-tag-center');
   const bezelSlider = document.getElementById('bezel-slider');
   const bezelValue = document.getElementById('bezel-value');
   const btnModeToggle = document.getElementById('btn-mode-toggle');
-  const btnMiddleToggle = document.getElementById('btn-middle-toggle');
   const btnFullscreen = document.getElementById('btn-fullscreen');
   const btnCalibrate = document.getElementById('btn-calibrate');
   const btnStartMatch = document.getElementById('btn-start-match');
@@ -103,8 +99,6 @@
   let phase = 'lobby';
   let bezelGap = 0.06;
   let gameMode = 'auto_expand';
-  let middleMode = 'right';
-  let currentMiddleSide = 'right';
   let sectorOrder = ['left', 'right'];
   let scores = { left: 0, center: 0, right: 0 };
   let manualLobbyOpen = false;
@@ -300,12 +294,11 @@
     lastAimSentAt = performance.now();
     aimDirty = false;
     const newest = snapshots.length > 0 ? snapshots[snapshots.length - 1].state : null;
-    const isMiddle3P = Boolean(newest && newest.screenCount === 3 && mySide === (newest.currentMiddleSide || currentMiddleSide));
     const useWorldAim = Boolean(
       aimX !== null &&
       aimY !== null &&
       newest &&
-      (newest.arenaExpanded || isMiddle3P)
+      (newest.arenaExpanded || newest.screenCount === 3)
     );
     const aimWorld = useWorldAim && renderer.screenToWorld
       ? renderer.screenToWorld(aimX, aimY)
@@ -483,8 +476,6 @@
         };
         if (typeof msg.screenCount === 'number') screenCount = msg.screenCount;
         if (typeof msg.gameMode === 'string') gameMode = msg.gameMode;
-        if (typeof msg.middleMode === 'string') middleMode = msg.middleMode;
-        if (typeof msg.currentMiddleSide === 'string') currentMiddleSide = msg.currentMiddleSide;
         if (Array.isArray(msg.sectorOrder)) sectorOrder = msg.sectorOrder.slice();
         if (typeof msg.bezelGap === 'number') {
           bezelGap = msg.bezelGap;
@@ -542,8 +533,6 @@
         const prevPhase = phase;
         if (typeof msg.screenCount === 'number') screenCount = msg.screenCount;
         if (typeof msg.gameMode === 'string') gameMode = msg.gameMode;
-        if (typeof msg.middleMode === 'string') middleMode = msg.middleMode;
-        if (typeof msg.currentMiddleSide === 'string') currentMiddleSide = msg.currentMiddleSide;
         if (Array.isArray(msg.sectorOrder)) sectorOrder = msg.sectorOrder.slice();
         if (typeof msg.bezelGap === 'number') {
           bezelGap = msg.bezelGap;
@@ -686,22 +675,9 @@
       btnModeToggle.textContent = gameMode === 'open_world'
         ? 'MODUS: OPEN WORLD'
         : gameMode === 'classic'
-          ? 'MODUS: CLASSIC'
+          ? 'MODUS: CLASSIC RING'
           : 'MODUS: AUTO 15s';
     }
-    if (btnMiddleToggle) {
-      btnMiddleToggle.textContent = middleMode === 'right'
-        ? 'MITTE: PC 2 IMP'
-        : middleMode === 'center'
-          ? 'MITTE: PC 3 BNT'
-          : middleMode === 'left'
-            ? 'MITTE: PC 1 REB'
-            : 'MITTE: ROTATION';
-    }
-    const activeMid = middleMode === 'rotate' ? currentMiddleSide : middleMode;
-    if (midTagLeft) midTagLeft.classList.toggle('hidden', activeMid !== 'left');
-    if (midTagRight) midTagRight.classList.toggle('hidden', activeMid !== 'right');
-    if (midTagCenter) midTagCenter.classList.toggle('hidden', activeMid !== 'center');
   }
 
   function updateHudRoleBadge() {
@@ -1299,15 +1275,6 @@
       gameMode = modeCycle[(idx + 1) % modeCycle.length];
       updateLobbyUI();
       sendMessage({ type: 'config', gameMode });
-    });
-  }
-  if (btnMiddleToggle) {
-    const midCycle = ['right', 'center', 'left', 'rotate'];
-    btnMiddleToggle.addEventListener('click', () => {
-      const idx = midCycle.indexOf(middleMode);
-      middleMode = midCycle[(idx + 1) % midCycle.length];
-      updateLobbyUI();
-      sendMessage({ type: 'config', middleMode });
     });
   }
 

@@ -1081,17 +1081,6 @@ body.low-gfx .crt-overlay {
   border-color: var(--gold);
 }
 
-.mid-tag {
-  display: inline-block;
-  margin-left: 0.35rem;
-  padding: 0.06rem 0.32rem;
-  border: 1px solid var(--gold);
-  color: var(--gold);
-  font-size: 0.56rem;
-  letter-spacing: 0.1em;
-  vertical-align: middle;
-}
-
 /* ==================== TOAST ==================== */
 .toast {
   position: fixed;

@@ -1036,7 +1036,10 @@
             this.projectileTrails.set(proj.id, trail);
           }
           const last = trail[trail.length - 1];
-          if (!last || Math.hypot(proj.x - last.x, proj.y - last.y) > 0.002) {
+          if (last && Math.hypot(proj.x - last.x, proj.y - last.y) > 0.8) {
+            trail.length = 0;
+          }
+          if (!last || trail.length === 0 || Math.hypot(proj.x - last.x, proj.y - last.y) > 0.002) {
             trail.push({ x: proj.x, y: proj.y });
             const maxPts = proj.kind === 'calibration' ? 14 : (this.lowPowerMode ? 4 : TRAIL_MAX_POINTS);
             while (trail.length > maxPts) {
@@ -2434,9 +2437,12 @@
         text = `OPEN WORLD BREACH IN ${rem}s`;
         color = COLORS.left;
       } else if (state.arenaExpanded) {
-        const startT = state.gameMode === 'open_world' ? 0 : triggerSec;
+        const startsImmediately = state.gameMode === 'open_world' || (state.screenCount === 3 && state.gameMode !== 'classic');
+        const startT = startsImmediately ? 0 : triggerSec;
         if (t >= startT && t < startT + 3.5) {
-          text = 'OPEN WORLD AKTIV // PORTALE & ZERSTÖRBARE ASTEROIDEN';
+          text = state.screenCount === 3
+            ? '3P OPEN WORLD // SYMMETRISCHER DREIECKS-START'
+            : 'OPEN WORLD AKTIV // PORTALE & ZERSTÖRBARE ASTEROIDEN';
           color = COLORS.amber;
         }
       }

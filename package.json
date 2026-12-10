@@ -1,0 +1,14 @@
+{
+  "name": "2sgame",
+  "version": "1.0.0",
+  "description": "Cross-Screen Duel - 2-PC Local Multiplayer Game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

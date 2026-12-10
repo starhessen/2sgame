@@ -195,7 +195,10 @@
     mine: false,
     turret: false,
     cloak: false,
-    salvo: false
+    salvo: false,
+    supernova: false,
+    railbeam: false,
+    blackhole: false
   };
   const mouseState = {
     shoot: false,
@@ -283,7 +286,10 @@
       mine: keyState.mine,
       turret: keyState.turret,
       cloak: keyState.cloak,
-      salvo: keyState.salvo
+      salvo: keyState.salvo,
+      supernova: keyState.supernova,
+      railbeam: keyState.railbeam,
+      blackhole: keyState.blackhole
     };
   }
 
@@ -326,6 +332,9 @@
     keyState.turret = false;
     keyState.cloak = false;
     keyState.salvo = false;
+    keyState.supernova = false;
+    keyState.railbeam = false;
+    keyState.blackhole = false;
     mouseState.shoot = false;
     mouseState.dash = false;
     aimDirty = false;
@@ -827,7 +836,9 @@
     const vtxSec = player.vortex > 0 ? player.vortex.toFixed(1) : '';
     const prcSec = player.pierce > 0 ? player.pierce.toFixed(1) : '';
     const frzSec = player.frozen > 0 ? player.frozen.toFixed(1) : '';
-    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}|${cSec}|${ovrSec}|${rflSec}|${vtxSec}|${prcSec}|${frzSec}`;
+    const bstSec = player.boostTimer > 0 ? player.boostTimer.toFixed(1) : '';
+    const nebFlag = player.inNebula ? '1' : '';
+    const puKey = `${sSec}|${rSec}|${tSec}|${mSec}|${wSec}|${hSec}|${slSec}|${cSec}|${ovrSec}|${rflSec}|${vtxSec}|${prcSec}|${frzSec}|${bstSec}|${nebFlag}`;
     if (hudCache.powerupKey !== puKey) {
       hudCache.powerupKey = puKey;
       const badges = [];
@@ -844,6 +855,8 @@
       if (vtxSec) badges.push(`<span class="pu-badge pu-vortex">[VTX ${vtxSec}s]</span>`);
       if (prcSec) badges.push(`<span class="pu-badge pu-pierce">[PRC ${prcSec}s]</span>`);
       if (frzSec) badges.push(`<span class="pu-badge pu-freeze">[FRZ ${frzSec}s]</span>`);
+      if (bstSec) badges.push(`<span class="pu-badge pu-boost">[BOOST ${bstSec}s]</span>`);
+      if (nebFlag) badges.push('<span class="pu-badge pu-nebula">[NEBEL TARN]</span>');
       hudPowerups.innerHTML = badges.join('');
     }
 
@@ -873,6 +886,18 @@
     if (myUnlocks.includes('orbital_beam')) {
       const cd = Math.ceil(player.salvoCooldown || 0);
       abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ready'}">[X] SALVE ${cd > 0 ? cd + 's' : 'OK'}</span>`);
+    }
+    if (myUnlocks.includes('supernova_detonator')) {
+      const cd = Math.ceil(player.supernovaCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ultimate'}">[V] SUPERNOVA ${cd > 0 ? cd + 's' : 'BEREIT'}</span>`);
+    }
+    if (myUnlocks.includes('hyper_railbeam')) {
+      const cd = Math.ceil(player.railbeamCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ultimate'}">[B] STRAHL ${cd > 0 ? cd + 's' : 'BEREIT'}</span>`);
+    }
+    if (myUnlocks.includes('black_hole_singularity')) {
+      const cd = Math.ceil(player.blackholeCooldown || 0);
+      abItems.push(`<span class="ab-badge ${cd > 0 ? 'ab-cooling' : 'ab-ultimate'}">[N] LOCH ${cd > 0 ? cd + 's' : 'BEREIT'}</span>`);
     }
     const abKey = abItems.join('');
     if (hudCache.abilityKey !== abKey) {
@@ -926,6 +951,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'slot-reel';
+      if (meta.type === 'ultimate') btn.classList.add('is-ultimate');
       if (!locked) btn.classList.add('is-spinning');
       else if (isPicked) btn.classList.add('is-picked');
       else if (isDimmed) btn.classList.add('is-dimmed');
@@ -933,7 +959,11 @@
 
       btn.disabled = !locked || Boolean(slotPickedId);
       const slotNum = `[${i + 1}]`;
-      const tag = meta.key ? `AKTIV ${meta.key}` : 'PASSIV';
+      const tag = meta.type === 'ultimate'
+        ? `ULTIMATE ${meta.key}`
+        : meta.key
+          ? `AKTIV ${meta.key}`
+          : 'PASSIV';
       btn.innerHTML =
         `<div class="reel-head"><span>${tag}</span><span class="reel-key">${slotNum}</span></div>` +
         `<div class="reel-name">${meta.name}</div>` +
@@ -1378,6 +1408,12 @@
         return 'cloak';
       case 'KeyX':
         return 'salvo';
+      case 'KeyV':
+        return 'supernova';
+      case 'KeyB':
+        return 'railbeam';
+      case 'KeyN':
+        return 'blackhole';
       default:
         return null;
     }

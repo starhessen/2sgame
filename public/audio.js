@@ -114,6 +114,18 @@
         case 'arena_expand':
           this._playArenaExpand(ctx);
           break;
+        case 'supernova_charge':
+          this._playSupernovaCharge(ctx);
+          break;
+        case 'supernova_blast':
+          this._playSupernovaBlast(ctx);
+          break;
+        case 'railbeam_charge':
+          this._playRailbeamCharge(ctx);
+          break;
+        case 'railbeam_fire':
+          this._playMegaShoot(ctx);
+          break;
         default:
           break;
       }
@@ -365,7 +377,9 @@
         reflect: [392.0, 523.25, 783.99, 1046.5],
         nova_burst: [440.0, 659.25, 880.0, 1318.51],
         vortex: [369.99, 493.88, 739.99, 987.77],
-        pierce: [659.25, 880.0, 1174.66, 1567.98]
+        pierce: [659.25, 880.0, 1174.66, 1567.98],
+        blackhole: [196.0, 261.63, 329.63, 440.0],
+        beacon: [523.25, 659.25, 783.99, 1046.5, 1318.51]
       };
       const notes = chords[kind] || chords.shield;
 
@@ -385,6 +399,73 @@
         osc.start(start);
         osc.stop(start + 0.19);
       });
+    }
+
+    _playSupernovaCharge(ctx) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.78);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
+
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.84);
+    }
+
+    _playSupernovaBlast(ctx) {
+      const now = ctx.currentTime;
+      const sub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(135, now);
+      sub.frequency.exponentialRampToValueAtTime(28, now + 0.72);
+      subGain.gain.setValueAtTime(0.0001, now);
+      subGain.gain.linearRampToValueAtTime(0.6, now + 0.02);
+      subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
+      sub.connect(subGain);
+      subGain.connect(this.master);
+      sub.start(now);
+      sub.stop(now + 0.78);
+
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2400, now);
+        filter.frequency.exponentialRampToValueAtTime(140, now + 0.7);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.55, now);
+        nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+        src.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.master);
+        src.start(now);
+        src.stop(now + 0.75);
+      }
+    }
+
+    _playRailbeamCharge(ctx) {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(1240, now + 0.5);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.54);
     }
 
     _playRoundWin(ctx) {

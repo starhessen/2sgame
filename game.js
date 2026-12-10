@@ -53,17 +53,17 @@ const POWERUP_KINDS = [
 const SHIELD_DURATION = 8.0;
 const RAPID_DURATION = 6.0;
 const TRIPLE_DURATION = 6.0;
-const MEGA_LASER_DURATION = 5.5;
+const MEGA_LASER_DURATION = 5.0;
 const WORMHOLE_DURATION = 4.5;
 const HOMING_DURATION = 6.0;
 const SLOW_DURATION = 4.0;
 const SLOW_SPEED_MULT = 0.5;
-const OVERDRIVE_DURATION = 6.0;
-const REFLECT_DURATION = 5.5;
+const OVERDRIVE_DURATION = 5.5;
+const REFLECT_DURATION = 4.5;
 const VORTEX_DURATION = 5.5;
 const PIERCE_DURATION = 6.0;
-const FREEZE_DURATION = 2.2;
-const FREEZE_SPEED_MULT = 0.3;
+const FREEZE_DURATION = 1.8;
+const FREEZE_SPEED_MULT = 0.4;
 
 const EXPAND_TRIGGER_SEC = 15.0;
 const EXPAND_DURATION_SEC = 3.5;
@@ -73,17 +73,30 @@ const OBSTACLE_COUNT = 9;
 const OBSTACLE_HP = 3;
 const PORTAL_RADIUS = 0.055;
 const PORTAL_COOLDOWN = 1.6;
+const BOOST_GATE_RADIUS = 0.085;
+const NEBULA_RADIUS = 0.26;
+const BEACON_RADIUS = 0.2;
+const BEACON_CAPTURE_TIME = 3.2;
+const BEACON_COOLDOWN = 12.0;
 
 const WARP_COOLDOWN = 9.0;
 const NOVA_COOLDOWN = 10.0;
 const MINE_COOLDOWN = 8.0;
 const TURRET_COOLDOWN = 11.0;
-const TURRET_LIFETIME = 9.0;
-const TURRET_FIRE_INTERVAL = 1.2;
-const CLOAK_COOLDOWN = 10.0;
-const CLOAK_DURATION = 2.6;
-const SALVO_COOLDOWN = 12.0;
-const DRONE_FIRE_INTERVAL = 1.8;
+const TURRET_LIFETIME = 8.0;
+const TURRET_FIRE_INTERVAL = 1.45;
+const CLOAK_COOLDOWN = 11.0;
+const CLOAK_DURATION = 2.4;
+const SALVO_COOLDOWN = 13.0;
+const DRONE_FIRE_INTERVAL = 2.2;
+const SUPERNOVA_COOLDOWN = 18.0;
+const SUPERNOVA_CHARGE_TIME = 0.85;
+const RAILBEAM_COOLDOWN = 15.0;
+const RAILBEAM_CHARGE_TIME = 0.55;
+const RAILBEAM_FIRE_TIME = 0.35;
+const BLACKHOLE_COOLDOWN = 16.0;
+const BLACKHOLE_LIFETIME = 4.8;
+const BLACKHOLE_RADIUS = 0.34;
 const MINE_TRIGGER_RADIUS = 0.085;
 const MINE_RADIUS = 0.02;
 const MINE_LIFETIME = 14.0;
@@ -116,28 +129,28 @@ const UNLOCK_CATALOG = [
   {
     id: 'ricochet_pro',
     name: 'PRISMA-ABPRALLER',
-    desc: '+3 Extra-Abpraller & +18% Lasertempo',
+    desc: '+2 Extra-Abpraller & +14% Lasertempo',
     type: 'passive',
     key: null
   },
   {
     id: 'wing_drones',
     name: 'BEGLEIT-DROHNE',
-    desc: 'Auto-Drohne umkreist & feuert alle 1.8s',
+    desc: 'Auto-Drohne umkreist & feuert alle 2.2s',
     type: 'passive',
     key: null
   },
   {
     id: 'overclock_thrusters',
     name: 'OVERCLOCK-SCHUB',
-    desc: '+22% Schiffstempo & +15% Feuerrate',
+    desc: '+18% Schiffstempo & +12% Feuerrate',
     type: 'passive',
     key: null
   },
   {
     id: 'vampire_siphon',
     name: 'VAMPIR-REAKTOR',
-    desc: 'Jeder 2. Treffer heilt +1 HP (oder +2s Schild)',
+    desc: 'Jeder 3. Treffer heilt +1 HP (oder +1.5s Schild)',
     type: 'passive',
     key: null
   },
@@ -172,14 +185,14 @@ const UNLOCK_CATALOG = [
   {
     id: 'turret_beacon',
     name: 'GESCHÜTZ-BOJE',
-    desc: '[R] Platziert Auto-Geschütz (9s / alle 1.2s)',
+    desc: '[R] Platziert Auto-Geschütz (8s / alle 1.45s)',
     type: 'active',
     key: 'R'
   },
   {
     id: 'phase_cloak',
     name: 'PHASEN-TARNUNG',
-    desc: '[C] 2.6s unsichtbar (+25% Tempo, endet bei Schuss)',
+    desc: '[C] 2.4s unsichtbar (+20% Tempo, endet bei Schuss)',
     type: 'active',
     key: 'C'
   },
@@ -189,6 +202,27 @@ const UNLOCK_CATALOG = [
     desc: '[X] Feuert 5-fach Laser-Sperrfeuer in Blickrichtung',
     type: 'active',
     key: 'X'
+  },
+  {
+    id: 'supernova_detonator',
+    name: 'SUPERNOVA-KERN',
+    desc: '[V] Lädt 0.85s -> GANZER BILDSCHIRM EXPLODIERT (2 DMG + räumt alles)',
+    type: 'ultimate',
+    key: 'V'
+  },
+  {
+    id: 'hyper_railbeam',
+    name: 'TODESSTERN-STRAHL',
+    desc: '[B] 0.55s Zielstrahl -> Mega-Laser über gesamte Arena (2 DMG)',
+    type: 'ultimate',
+    key: 'B'
+  },
+  {
+    id: 'black_hole_singularity',
+    name: 'SCHWARZES LOCH',
+    desc: '[N] Startet Gravitations-Singularität: zieht Gegner & Laser ein',
+    type: 'ultimate',
+    key: 'N'
   }
 ];
 
@@ -221,7 +255,10 @@ function emptyKeys() {
     mine: false,
     turret: false,
     cloak: false,
-    salvo: false
+    salvo: false,
+    supernova: false,
+    railbeam: false,
+    blackhole: false
   };
 }
 
@@ -280,6 +317,8 @@ class GameEngine {
     this.nextMineId = 1;
     this.nextPortalId = 1;
     this.nextTurretId = 1;
+    this.nextBeamId = 1;
+    this.nextBlackHoleId = 1;
     this.powerupTimer = 0;
     this.nextPowerupIndex = 0;
     this.obstacleRespawnTimer = 0;
@@ -301,6 +340,11 @@ class GameEngine {
     this.mines = [];
     this.portals = [];
     this.turrets = [];
+    this.beams = [];
+    this.blackHoles = [];
+    this.nebulaZones = [];
+    this.boostGates = [];
+    this.sectorBeacon = null;
   }
 
   baseWorldWidth() {
@@ -420,7 +464,17 @@ class GameEngine {
       cloakCooldown: 0,
       cloakCooldownMax: CLOAK_COOLDOWN,
       salvoCooldown: 0,
-      salvoCooldownMax: SALVO_COOLDOWN
+      salvoCooldownMax: SALVO_COOLDOWN,
+      supernovaCooldown: 0,
+      supernovaCooldownMax: SUPERNOVA_COOLDOWN,
+      supernovaCharge: 0,
+      railbeamCooldown: 0,
+      railbeamCooldownMax: RAILBEAM_COOLDOWN,
+      blackholeCooldown: 0,
+      blackholeCooldownMax: BLACKHOLE_COOLDOWN,
+      boostTimer: 0,
+      boostGateCooldown: 0,
+      inNebula: false
     };
   }
 
@@ -513,7 +567,10 @@ class GameEngine {
       mine: Boolean(keys && keys.mine),
       turret: Boolean(keys && keys.turret),
       cloak: Boolean(keys && keys.cloak),
-      salvo: Boolean(keys && keys.salvo)
+      salvo: Boolean(keys && keys.salvo),
+      supernova: Boolean(keys && keys.supernova),
+      railbeam: Boolean(keys && keys.railbeam),
+      blackhole: Boolean(keys && keys.blackhole)
     };
     if (aimY === null || aimY === undefined) {
       target.aimY = null;
@@ -576,7 +633,18 @@ class GameEngine {
       shuffled[j] = tmp;
     }
 
-    const picked = shuffled.slice(0, 3).map((u) => u.id);
+    const pickedItems = shuffled.slice(0, 3);
+    const lockedUltimates = pool.filter((u) => u.type === 'ultimate');
+    if (
+      locked.length > 3 &&
+      lockedUltimates.length > 0 &&
+      !pickedItems.some((u) => u.type === 'ultimate') &&
+      Math.random() < 0.45
+    ) {
+      pickedItems[2] = lockedUltimates[Math.floor(Math.random() * lockedUltimates.length)];
+    }
+
+    const picked = pickedItems.map((u) => u.id);
     this.unlockOffers[side] = picked;
     return picked;
   }
@@ -665,6 +733,11 @@ class GameEngine {
     this.mines = [];
     this.portals = [];
     this.turrets = [];
+    this.beams = [];
+    this.blackHoles = [];
+    this.nebulaZones = [];
+    this.boostGates = [];
+    this.sectorBeacon = null;
   }
 
   /**
@@ -694,6 +767,11 @@ class GameEngine {
     this.mines = [];
     this.portals = [];
     this.turrets = [];
+    this.beams = [];
+    this.blackHoles = [];
+    this.nebulaZones = [];
+    this.boostGates = [];
+    this.sectorBeacon = null;
     this.powerupTimer = 0;
     this.nextPowerupIndex = 0;
     this.obstacleRespawnTimer = 0;
@@ -726,6 +804,7 @@ class GameEngine {
 
       this._spawnObstacles(targetW, targetH);
       this._spawnPortals(targetW, targetH);
+      this._spawnOpenWorldLandmarks(targetW, targetH);
     } else {
       this.arenaExpanded = false;
       this.expandProgress = 0;
@@ -810,8 +889,11 @@ class GameEngine {
     if (this.arenaExpanded) {
       this._updateObstacles(dt);
       this._updatePortals(dt, events);
+      this._updateOpenWorldLandmarks(dt, events);
     }
 
+    this._updateBlackHoles(dt, events);
+    this._updateBeams(dt, events);
     this._updateTurrets(dt, events);
     this._updateMines(dt, events);
     this._updateProjectiles(dt, events);
@@ -889,6 +971,109 @@ class GameEngine {
     ];
   }
 
+  _spawnOpenWorldLandmarks(targetW, targetH) {
+    this.nebulaZones = [
+      { id: 1, kind: 'amber', x: targetW * 0.3, y: targetH * 0.72, r: NEBULA_RADIUS },
+      { id: 2, kind: 'teal', x: targetW * 0.7, y: targetH * 0.28, r: NEBULA_RADIUS }
+    ];
+    this.boostGates = [
+      { id: 1, x: targetW * 0.5, y: targetH * 0.2, r: BOOST_GATE_RADIUS, angle: 0 },
+      { id: 2, x: targetW * 0.5, y: targetH * 0.8, r: BOOST_GATE_RADIUS, angle: Math.PI }
+    ];
+    this.sectorBeacon = {
+      x: targetW * 0.5,
+      y: targetH * 0.5,
+      r: BEACON_RADIUS,
+      owner: null,
+      progress: 0,
+      cooldown: 0
+    };
+  }
+
+  _updateOpenWorldLandmarks(dt, events) {
+    for (const side of this.activeSides) {
+      const player = this.players[side];
+      if (!player || !player.alive) {
+        if (player) player.inNebula = false;
+        continue;
+      }
+
+      let insideNebula = false;
+      for (const nb of this.nebulaZones) {
+        const dx = player.x - nb.x;
+        const dy = player.y - nb.y;
+        if (dx * dx + dy * dy <= nb.r * nb.r) {
+          insideNebula = true;
+          break;
+        }
+      }
+      player.inNebula = insideNebula;
+      if (insideNebula && player.dashCooldown > 0) {
+        player.dashCooldown = Math.max(0, player.dashCooldown - dt * 0.35);
+      }
+
+      if (player.boostGateCooldown <= 0) {
+        for (const gate of this.boostGates) {
+          const dx = player.x - gate.x;
+          const dy = player.y - gate.y;
+          const hitR = gate.r + player.radius;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            player.boostTimer = 2.2;
+            player.dashCooldown = 0;
+            player.boostGateCooldown = 1.8;
+            events.push(this._makeEvent('dash', gate.x, gate.y, side, null, 'boost_gate'));
+            break;
+          }
+        }
+      }
+    }
+
+    const beacon = this.sectorBeacon;
+    if (!beacon) return;
+
+    if (beacon.cooldown > 0) {
+      beacon.cooldown = Math.max(0, beacon.cooldown - dt);
+      return;
+    }
+
+    const insideSides = [];
+    for (const side of this.activeSides) {
+      const player = this.players[side];
+      if (!player || !player.alive) continue;
+      const dx = player.x - beacon.x;
+      const dy = player.y - beacon.y;
+      if (dx * dx + dy * dy <= beacon.r * beacon.r) {
+        insideSides.push(side);
+      }
+    }
+
+    if (insideSides.length === 1) {
+      const capSide = insideSides[0];
+      beacon.owner = capSide;
+      beacon.progress = Math.min(1, beacon.progress + dt / BEACON_CAPTURE_TIME);
+      if (beacon.progress >= 1) {
+        const capPlayer = this.players[capSide];
+        if (capPlayer.hp < capPlayer.maxHp) {
+          capPlayer.hp = Math.min(capPlayer.maxHp, capPlayer.hp + 1);
+        } else {
+          capPlayer.shield = Math.max(capPlayer.shield, 6.0);
+        }
+        const epicKinds = ['overdrive', 'megalaser', 'pierce', 'reflect', 'triple', 'homing'];
+        const chosen = epicKinds[Math.floor(Math.random() * epicKinds.length)];
+        this._applyPowerup(capSide, capPlayer, chosen, events);
+        beacon.progress = 0;
+        beacon.owner = null;
+        beacon.cooldown = BEACON_COOLDOWN;
+        events.push(this._makeEvent('powerup', beacon.x, beacon.y, capSide, null, 'beacon'));
+      }
+    } else {
+      beacon.progress = Math.max(0, beacon.progress - dt * 0.25);
+      if (beacon.progress === 0) {
+        beacon.owner = null;
+      }
+    }
+  }
+
   _triggerArenaExpansion(events) {
     this.arenaExpanded = true;
     this.expandProgress = 0;
@@ -897,6 +1082,7 @@ class GameEngine {
 
     this._spawnObstacles(targetW, targetH);
     this._spawnPortals(targetW, targetH);
+    this._spawnOpenWorldLandmarks(targetW, targetH);
 
     events.push(
       this._makeEvent('arena_expand', this.worldWidth * 0.5, this.worldHeight * 0.5, null, null, 'open_space')
@@ -942,6 +1128,14 @@ class GameEngine {
     for (const t of this.turrets) {
       t.x += shiftX;
       t.y += shiftY;
+    }
+    for (const bh of this.blackHoles) {
+      bh.x += shiftX;
+      bh.y += shiftY;
+    }
+    for (const b of this.beams) {
+      b.x += shiftX;
+      b.y += shiftY;
     }
   }
 
@@ -1105,6 +1299,18 @@ class GameEngine {
     player.turretCooldown = Math.max(0, player.turretCooldown - dt);
     player.cloakCooldown = Math.max(0, player.cloakCooldown - dt);
     player.salvoCooldown = Math.max(0, player.salvoCooldown - dt);
+    player.supernovaCooldown = Math.max(0, player.supernovaCooldown - dt);
+    player.railbeamCooldown = Math.max(0, player.railbeamCooldown - dt);
+    player.blackholeCooldown = Math.max(0, player.blackholeCooldown - dt);
+    player.boostTimer = Math.max(0, player.boostTimer - dt);
+    player.boostGateCooldown = Math.max(0, player.boostGateCooldown - dt);
+
+    if (player.supernovaCharge > 0) {
+      player.supernovaCharge = Math.max(0, player.supernovaCharge - dt);
+      if (player.supernovaCharge <= 0) {
+        this._detonateSupernova(side, player, events);
+      }
+    }
 
     const screenIdx = this._getScreenIndex(side);
     const prevWormhole = player.wormhole;
@@ -1181,6 +1387,15 @@ class GameEngine {
     if (keys.salvo && this._hasUnlock(side, 'orbital_beam') && player.salvoCooldown <= 0) {
       this._activateOrbitalSalvo(side, player, events);
     }
+    if (keys.supernova && this._hasUnlock(side, 'supernova_detonator') && player.supernovaCooldown <= 0 && player.supernovaCharge <= 0) {
+      this._activateSupernova(side, player, events);
+    }
+    if (keys.railbeam && this._hasUnlock(side, 'hyper_railbeam') && player.railbeamCooldown <= 0) {
+      this._activateRailbeam(side, player, events);
+    }
+    if (keys.blackhole && this._hasUnlock(side, 'black_hole_singularity') && player.blackholeCooldown <= 0) {
+      this._activateBlackHole(side, player, events);
+    }
 
     if (keys.dash && player.dashCooldown <= 0 && player.dashTimer <= 0) {
       player.dashTimer = DASH_DURATION;
@@ -1226,11 +1441,12 @@ class GameEngine {
 
     const slowMult = player.slowed > 0 ? SLOW_SPEED_MULT : 1.0;
     const freezeMult = player.frozen > 0 ? FREEZE_SPEED_MULT : 1.0;
-    const overclockMult = this._hasUnlock(side, 'overclock_thrusters') ? 1.22 : 1.0;
-    const overdriveMult = player.overdrive > 0 ? 1.4 : 1.0;
+    const overclockMult = this._hasUnlock(side, 'overclock_thrusters') ? 1.18 : 1.0;
+    const overdriveMult = player.overdrive > 0 ? 1.32 : 1.0;
+    const boostMult = player.boostTimer > 0 ? 1.45 : 1.0;
     const openWorldMult = this.arenaExpanded ? OPEN_WORLD_SPEED_MULT : 1.0;
-    const cloakMult = player.cloak > 0 ? 1.25 : 1.0;
-    const moveMult = slowMult * freezeMult * overclockMult * overdriveMult * openWorldMult * cloakMult;
+    const cloakMult = player.cloak > 0 ? 1.2 : 1.0;
+    const moveMult = slowMult * freezeMult * overclockMult * overdriveMult * boostMult * openWorldMult * cloakMult;
 
     if (player.dashTimer > 0) {
       player.dashTimer = Math.max(0, player.dashTimer - dt);
@@ -1272,7 +1488,7 @@ class GameEngine {
           radius: LASER_RADIUS * 0.85,
           damage: 1,
           bounces: 0,
-          maxBounces: this._hasUnlock(side, 'ricochet_pro') ? MAX_BOUNCES + 3 : MAX_BOUNCES
+          maxBounces: this._hasUnlock(side, 'ricochet_pro') ? MAX_BOUNCES + 2 : MAX_BOUNCES
         });
         events.push(this._makeEvent('shoot', dx, dy, side, null, null));
       }
@@ -1351,7 +1567,7 @@ class GameEngine {
   _activateTurretBeacon(side, player, events) {
     player.turretCooldown = player.turretCooldownMax;
     const owned = this.turrets.filter((t) => t.owner === side);
-    if (owned.length >= 2) {
+    if (owned.length >= 1) {
       const oldest = owned[0];
       this.turrets = this.turrets.filter((t) => t.id !== oldest.id);
     }
@@ -1380,7 +1596,7 @@ class GameEngine {
     const speed = LASER_SPEED * 1.15;
     const forward = player.radius + LASER_RADIUS + 0.008;
     const ricochetPro = this._hasUnlock(side, 'ricochet_pro');
-    const maxBounces = ricochetPro ? MAX_BOUNCES + 3 : MAX_BOUNCES;
+    const maxBounces = ricochetPro ? MAX_BOUNCES + 2 : MAX_BOUNCES;
 
     for (const off of offsets) {
       const a = player.aimAngle + off;
@@ -1405,6 +1621,102 @@ class GameEngine {
     events.push(this._makeEvent('shoot', player.x, player.y, side, null, 'megalaser'));
   }
 
+  _activateSupernova(side, player, events) {
+    player.supernovaCooldown = player.supernovaCooldownMax;
+    player.supernovaCharge = SUPERNOVA_CHARGE_TIME;
+    player.cloak = 0;
+    events.push(this._makeEvent('supernova_charge', player.x, player.y, side, null, 'supernova'));
+  }
+
+  _detonateSupernova(side, player, events) {
+    const clearSq = 1.4 * 1.4;
+    this.projectiles = this.projectiles.filter((p) => {
+      if (p.owner === side || p.owner === 'calibration') return true;
+      return (p.x - player.x) ** 2 + (p.y - player.y) ** 2 > clearSq;
+    });
+    this.mines = this.mines.filter((m) => {
+      if (m.owner === side) return true;
+      return (m.x - player.x) ** 2 + (m.y - player.y) ** 2 > clearSq;
+    });
+    this.turrets = this.turrets.filter((t) => {
+      if (t.owner === side) return true;
+      return (t.x - player.x) ** 2 + (t.y - player.y) ** 2 > clearSq;
+    });
+
+    const obsSq = 1.25 * 1.25;
+    const remainingObs = [];
+    for (const ob of this.obstacles) {
+      if ((ob.x - player.x) ** 2 + (ob.y - player.y) ** 2 <= obsSq) {
+        if (this.powerups.length < MAX_POWERUPS_OPEN_WORLD && Math.random() < 0.45) {
+          const kind = POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)];
+          this.powerups.push({
+            id: this.nextPowerupId++,
+            kind,
+            x: ob.x,
+            y: ob.y,
+            radius: POWERUP_RADIUS
+          });
+        }
+      } else {
+        remainingObs.push(ob);
+      }
+    }
+    this.obstacles = remainingObs;
+
+    for (const enemySide of this.activeSides) {
+      if (enemySide === side) continue;
+      const enemy = this.players[enemySide];
+      if (!enemy || !enemy.alive) continue;
+      const dx = enemy.x - player.x;
+      const dy = enemy.y - player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 1.15) {
+        const dmg = dist <= 0.78 ? 2 : 1;
+        this._damagePlayer(enemySide, side, dmg, enemy.x, enemy.y, 'supernova', events, false);
+        if (enemy.alive && dist > 1e-4) {
+          enemy.x += (dx / dist) * 0.22;
+          enemy.y += (dy / dist) * 0.22;
+          this._clampPlayerPosition(enemySide, enemy);
+        }
+      }
+    }
+
+    events.push(this._makeEvent('supernova_blast', player.x, player.y, side, null, 'supernova'));
+  }
+
+  _activateRailbeam(side, player, events) {
+    player.railbeamCooldown = player.railbeamCooldownMax;
+    player.cloak = 0;
+    this.beams.push({
+      id: this.nextBeamId++,
+      owner: side,
+      x: player.x,
+      y: player.y,
+      angle: player.aimAngle,
+      state: 'charging',
+      timer: RAILBEAM_CHARGE_TIME,
+      hitSides: []
+    });
+    events.push(this._makeEvent('railbeam_charge', player.x, player.y, side, null, 'railbeam'));
+  }
+
+  _activateBlackHole(side, player, events) {
+    player.blackholeCooldown = player.blackholeCooldownMax;
+    player.cloak = 0;
+    const speed = 0.24;
+    this.blackHoles.push({
+      id: this.nextBlackHoleId++,
+      owner: side,
+      x: player.x + Math.cos(player.aimAngle) * 0.1,
+      y: player.y + Math.sin(player.aimAngle) * 0.1,
+      vx: Math.cos(player.aimAngle) * speed,
+      vy: Math.sin(player.aimAngle) * speed,
+      radius: BLACKHOLE_RADIUS,
+      ttl: BLACKHOLE_LIFETIME
+    });
+    events.push(this._makeEvent('powerup', player.x, player.y, side, null, 'blackhole'));
+  }
+
   _fireLaser(side, player, events) {
     player.cloak = 0;
     const isMega = player.megaLaser > 0;
@@ -1415,7 +1727,10 @@ class GameEngine {
       cooldown = player.rapidFire > 0 ? MEGA_SHOOT_COOLDOWN * 0.65 : MEGA_SHOOT_COOLDOWN;
     }
     if (this._hasUnlock(side, 'overclock_thrusters')) {
-      cooldown *= 0.85;
+      cooldown *= 0.88;
+    }
+    if (this._hasUnlock(side, 'twin_blaster') && !isMega) {
+      cooldown *= 1.12;
     }
     if (player.frozen > 0) {
       cooldown *= 1.5;
@@ -1432,9 +1747,9 @@ class GameEngine {
 
     const projRadius = isMega ? MEGA_LASER_RADIUS : isPierce ? LASER_RADIUS * 1.05 : LASER_RADIUS;
     const baseSpeed = isMega ? MEGA_LASER_SPEED : isPierce ? LASER_SPEED * 1.75 : LASER_SPEED;
-    const projSpeed = ricochetPro ? baseSpeed * 1.18 : baseSpeed;
+    const projSpeed = ricochetPro ? baseSpeed * 1.14 : baseSpeed;
     const projKind = isMega ? 'mega' : isPierce ? 'pierce' : isHoming ? 'homing' : 'laser';
-    const maxBounces = ricochetPro ? MAX_BOUNCES + 3 : MAX_BOUNCES;
+    const maxBounces = ricochetPro ? MAX_BOUNCES + 2 : MAX_BOUNCES;
 
     const dirX = Math.cos(baseAngle);
     const dirY = Math.sin(baseAngle);
@@ -1481,11 +1796,11 @@ class GameEngine {
       const attacker = this.players[attackerSide];
       if (attacker && attacker.alive) {
         attacker.hitCounter = (attacker.hitCounter || 0) + 1;
-        if (attacker.hitCounter % 2 === 0) {
+        if (attacker.hitCounter % 3 === 0) {
           if (attacker.hp < attacker.maxHp) {
             attacker.hp = Math.min(attacker.maxHp, attacker.hp + 1);
           } else {
-            attacker.shield = Math.max(attacker.shield, 2.0);
+            attacker.shield = Math.max(attacker.shield, 1.5);
           }
           events.push(this._makeEvent('powerup', attacker.x, attacker.y, attackerSide, null, 'heal'));
         }
@@ -1521,11 +1836,135 @@ class GameEngine {
           this.rollUnlockOffers(winnerSide);
         }
 
+        for (const s of this.activeSides) {
+          if (s === winnerSide) continue;
+          if (
+            this.scores[winnerSide] - this.scores[s] >= 2 &&
+            this.unlocks[s].length < UNLOCK_CATALOG.length
+          ) {
+            this.pendingUnlocks[s] += 1;
+            this.rerollsLeft[s] = 0;
+            this.rollUnlockOffers(s);
+          }
+        }
+
         events.push(
           this._makeEvent('round_win', target.x, target.y, winnerSide, winnerSide, null)
         );
       }
     }
+  }
+
+  _updateBlackHoles(dt, events) {
+    const remaining = [];
+    for (const bh of this.blackHoles) {
+      bh.ttl -= dt;
+      bh.x = clamp(bh.x + bh.vx * dt, 0.12, Math.max(0.12, this.worldWidth - 0.12));
+      bh.y = clamp(bh.y + bh.vy * dt, 0.12, Math.max(0.12, this.worldHeight - 0.12));
+
+      if (bh.ttl <= 0) {
+        for (const side of this.activeSides) {
+          if (side === bh.owner) continue;
+          const enemy = this.players[side];
+          if (!enemy || !enemy.alive) continue;
+          if ((enemy.x - bh.x) ** 2 + (enemy.y - bh.y) ** 2 <= 0.16 * 0.16) {
+            this._damagePlayer(side, bh.owner, 1, bh.x, bh.y, 'blackhole', events, false);
+          }
+        }
+        events.push(this._makeEvent('hit', bh.x, bh.y, bh.owner, null, 'blackhole'));
+        continue;
+      }
+
+      const rSq = bh.radius * bh.radius;
+      for (const side of this.activeSides) {
+        if (side === bh.owner) continue;
+        const enemy = this.players[side];
+        if (!enemy || !enemy.alive) continue;
+        const dx = bh.x - enemy.x;
+        const dy = bh.y - enemy.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= rSq && dSq > 1e-6) {
+          const dist = Math.sqrt(dSq);
+          enemy.x += (dx / dist) * 0.42 * dt;
+          enemy.y += (dy / dist) * 0.42 * dt;
+          this._clampPlayerPosition(side, enemy);
+        }
+      }
+
+      for (const proj of this.projectiles) {
+        if (proj.owner === bh.owner || proj.owner === 'calibration') continue;
+        const dx = bh.x - proj.x;
+        const dy = bh.y - proj.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= rSq && dSq > 1e-6) {
+          const dist = Math.sqrt(dSq);
+          proj.vx += (dx / dist) * 2.2 * dt;
+          proj.vy += (dy / dist) * 2.2 * dt;
+        }
+      }
+
+      for (const ob of this.obstacles) {
+        const dx = bh.x - ob.x;
+        const dy = bh.y - ob.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= rSq && dSq > 1e-6) {
+          const dist = Math.sqrt(dSq);
+          ob.x += (dx / dist) * 0.18 * dt;
+          ob.y += (dy / dist) * 0.18 * dt;
+        }
+      }
+
+      remaining.push(bh);
+    }
+    this.blackHoles = remaining;
+  }
+
+  _updateBeams(dt, events) {
+    const remaining = [];
+    for (const beam of this.beams) {
+      const ownerP = this.players[beam.owner];
+      beam.timer -= dt;
+
+      if (beam.state === 'charging') {
+        if (!ownerP || !ownerP.alive) continue;
+        beam.x = ownerP.x;
+        beam.y = ownerP.y;
+        beam.angle = ownerP.aimAngle;
+        if (beam.timer <= 0) {
+          beam.state = 'firing';
+          beam.timer = RAILBEAM_FIRE_TIME;
+          events.push(this._makeEvent('railbeam_fire', beam.x, beam.y, beam.owner, null, 'railbeam'));
+        }
+        remaining.push(beam);
+      } else if (beam.state === 'firing') {
+        if (beam.timer <= 0) continue;
+        const ex = beam.x + Math.cos(beam.angle) * 5.0;
+        const ey = beam.y + Math.sin(beam.angle) * 5.0;
+
+        for (let i = this.obstacles.length - 1; i >= 0; i -= 1) {
+          const ob = this.obstacles[i];
+          const hitR = ob.radius + 0.055;
+          if (distSqPointToSegment(ob.x, ob.y, beam.x, beam.y, ex, ey) <= hitR * hitR) {
+            this.obstacles.splice(i, 1);
+            events.push(this._makeEvent('hit', ob.x, ob.y, beam.owner, null, 'asteroid'));
+          }
+        }
+
+        for (const targetSide of this.activeSides) {
+          if (targetSide === beam.owner || beam.hitSides.includes(targetSide)) continue;
+          const enemy = this.players[targetSide];
+          if (!enemy || !enemy.alive) continue;
+          const hitR = enemy.radius + 0.055;
+          if (distSqPointToSegment(enemy.x, enemy.y, beam.x, beam.y, ex, ey) <= hitR * hitR) {
+            beam.hitSides.push(targetSide);
+            this._damagePlayer(targetSide, beam.owner, 2, enemy.x, enemy.y, 'railbeam', events, false);
+          }
+        }
+
+        remaining.push(beam);
+      }
+    }
+    this.beams = remaining;
   }
 
   _updateTurrets(dt, events) {
@@ -1555,7 +1994,7 @@ class GameEngine {
             radius: LASER_RADIUS * 0.9,
             damage: 1,
             bounces: 0,
-            maxBounces: this._hasUnlock(turret.owner, 'ricochet_pro') ? MAX_BOUNCES + 3 : MAX_BOUNCES
+            maxBounces: this._hasUnlock(turret.owner, 'ricochet_pro') ? MAX_BOUNCES + 2 : MAX_BOUNCES
           });
           events.push(this._makeEvent('shoot', sx, sy, turret.owner, null, null));
         }
@@ -2069,6 +2508,18 @@ class GameEngine {
     if (this._hasUnlock(side, 'turret_beacon') && player.turretCooldown > 0) out.turretCooldown = r2(player.turretCooldown);
     if (this._hasUnlock(side, 'phase_cloak') && player.cloakCooldown > 0) out.cloakCooldown = r2(player.cloakCooldown);
     if (this._hasUnlock(side, 'orbital_beam') && player.salvoCooldown > 0) out.salvoCooldown = r2(player.salvoCooldown);
+    if (this._hasUnlock(side, 'supernova_detonator') && player.supernovaCooldown > 0) {
+      out.supernovaCooldown = r2(player.supernovaCooldown);
+    }
+    if (player.supernovaCharge > 0) out.supernovaCharge = r2(player.supernovaCharge);
+    if (this._hasUnlock(side, 'hyper_railbeam') && player.railbeamCooldown > 0) {
+      out.railbeamCooldown = r2(player.railbeamCooldown);
+    }
+    if (this._hasUnlock(side, 'black_hole_singularity') && player.blackholeCooldown > 0) {
+      out.blackholeCooldown = r2(player.blackholeCooldown);
+    }
+    if (player.boostTimer > 0) out.boostTimer = r2(player.boostTimer);
+    if (player.inNebula) out.inNebula = true;
 
     return out;
   }
@@ -2160,6 +2611,56 @@ class GameEngine {
         ttl: r2(t.ttl)
       }))
     };
+
+    if (this.beams.length > 0) {
+      out.beams = this.beams.map((b) => ({
+        id: b.id,
+        owner: b.owner,
+        x: r4(b.x),
+        y: r4(b.y),
+        angle: r4(b.angle),
+        state: b.state,
+        timer: r2(b.timer)
+      }));
+    }
+    if (this.blackHoles.length > 0) {
+      out.blackHoles = this.blackHoles.map((bh) => ({
+        id: bh.id,
+        owner: bh.owner,
+        x: r4(bh.x),
+        y: r4(bh.y),
+        r: bh.radius,
+        ttl: r2(bh.ttl)
+      }));
+    }
+    if (this.nebulaZones.length > 0) {
+      out.nebulaZones = this.nebulaZones.map((nb) => ({
+        id: nb.id,
+        kind: nb.kind,
+        x: r4(nb.x),
+        y: r4(nb.y),
+        r: nb.r
+      }));
+    }
+    if (this.boostGates.length > 0) {
+      out.boostGates = this.boostGates.map((g) => ({
+        id: g.id,
+        x: r4(g.x),
+        y: r4(g.y),
+        r: g.r,
+        angle: r2(g.angle)
+      }));
+    }
+    if (this.sectorBeacon) {
+      out.sectorBeacon = {
+        x: r4(this.sectorBeacon.x),
+        y: r4(this.sectorBeacon.y),
+        r: this.sectorBeacon.r,
+        owner: this.sectorBeacon.owner,
+        progress: r2(this.sectorBeacon.progress),
+        cooldown: r2(this.sectorBeacon.cooldown)
+      };
+    }
 
     if (this.phase === 'round_over') {
       out.pendingUnlocks = { ...this.pendingUnlocks };

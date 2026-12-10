@@ -248,8 +248,8 @@ async function run() {
     assert.strictEqual(state3p.unlocks.left.length, 0);
     console.log('[PASS] 3-player mode (worldWidth=3.24, default order PC1|PC2|PC3) & start_match unlock reset');
 
-    // 8. Test 14 slot upgrades, configurable middle-player order, open_world immediate start, & 15s expansion
-    assert.strictEqual(UNLOCK_CATALOG.length, 14, 'Expected 14 unlocks in catalog');
+    // 8. Test 17 slot upgrades, configurable middle-player order, open_world immediate start, & 15s expansion
+    assert.strictEqual(UNLOCK_CATALOG.length, 17, 'Expected 17 unlocks in catalog');
 
     const simMid = new GameEngine();
     simMid.setMiddleMode('left');
@@ -392,9 +392,101 @@ async function run() {
     const compactState = simPu.getState();
     const compactBytes = JSON.stringify(compactState).length;
     assert.strictEqual(compactState.unlockCatalog, undefined, 'getState must omit unlockCatalog');
-    assert.ok(compactBytes < 2200, `Expected compact state < 2200 bytes, got ${compactBytes}`);
-    assert.strictEqual(simPu.getLobbyUpdate({ left: true, right: true }).unlockCatalog.length, 14);
+    assert.ok(compactBytes < 2400, `Expected compact state < 2400 bytes, got ${compactBytes}`);
+    assert.strictEqual(simPu.getLobbyUpdate({ left: true, right: true }).unlockCatalog.length, 17);
     console.log('[PASS] 14 power-ups & compact state packet:', { compactBytes });
+
+    // 10. Test 3 Ultimates (Supernova, Railbeam, Black Hole), Open-World landmarks, & Underdog comeback
+    const simUlt = new GameEngine();
+    simUlt.setGameMode('open_world');
+    simUlt.startMatch(true, { left: true, right: true });
+    assert.strictEqual(simUlt.nebulaZones.length, 2, 'Expected 2 nebula zones');
+    assert.strictEqual(simUlt.boostGates.length, 2, 'Expected 2 boost gates');
+    assert.ok(simUlt.sectorBeacon !== null, 'Expected central sectorBeacon');
+
+    // Boost gate trigger
+    const gate = simUlt.boostGates[0];
+    simUlt.players.left.x = gate.x;
+    simUlt.players.left.y = gate.y;
+    simUlt.step(1 / 60);
+    assert.ok(simUlt.players.left.boostTimer > 0, 'Flying into boostGate should activate boostTimer');
+
+    // Supernova charge -> detonation clears projectiles, destroys nearby asteroid, damages enemy by 2
+    simUlt.unlocks.left.push('supernova_detonator', 'hyper_railbeam', 'black_hole_singularity');
+    const lp = simUlt.players.left;
+    const rp = simUlt.players.right;
+    rp.x = lp.x + 0.5;
+    rp.y = lp.y;
+    rp.hp = 5;
+    rp.shield = 0;
+    simUlt.obstacles[0].x = lp.x + 0.3;
+    simUlt.obstacles[0].y = lp.y;
+    const obsBefore = simUlt.obstacles.length;
+    simUlt.projectiles = [{
+      id: 950,
+      owner: 'right',
+      kind: 'laser',
+      x: lp.x + 0.25,
+      y: lp.y + 0.15,
+      prevX: lp.x + 0.25,
+      prevY: lp.y + 0.15,
+      vx: 0,
+      vy: 0,
+      radius: 0.012,
+      damage: 1,
+      bounces: 0,
+      maxBounces: 3
+    }];
+    simUlt.setInput('left', { supernova: true });
+    let sawSupernovaBlast = false;
+    for (let i = 0; i < 60; i += 1) {
+      const { events } = simUlt.step(1 / 60);
+      if (events.some((e) => e.event === 'supernova_blast')) {
+        sawSupernovaBlast = true;
+      }
+      if (i === 1) simUlt.clearInput('left');
+    }
+    assert.strictEqual(sawSupernovaBlast, true, 'Supernova should trigger supernova_blast after 0.85s charge');
+    assert.strictEqual(simUlt.projectiles.length, 0, 'Supernova should clear nearby enemy projectiles');
+    assert.ok(simUlt.obstacles.length < obsBefore, 'Supernova should destroy nearby asteroids');
+    assert.strictEqual(rp.hp, 3, 'Supernova close blast should deal 2 damage');
+
+    // Death-Star Railbeam charge -> fire damages enemy along aim line
+    lp.x = 1.0;
+    lp.y = 1.2;
+    rp.x = 2.6;
+    rp.y = 1.2;
+    rp.hp = 5;
+    simUlt.setInput('left', { railbeam: true }, null, null, { x: 2.6, y: 1.2 });
+    let sawRailbeamFire = false;
+    for (let i = 0; i < 45; i += 1) {
+      const { events } = simUlt.step(1 / 60);
+      if (events.some((e) => e.event === 'railbeam_fire')) {
+        sawRailbeamFire = true;
+      }
+      if (i === 1) simUlt.clearInput('left');
+    }
+    assert.strictEqual(sawRailbeamFire, true, 'Railbeam should fire after charge');
+    assert.strictEqual(rp.hp, 3, 'Railbeam should deal 2 damage along beam line');
+
+    // Black Hole pulls enemy inward
+    rp.x = lp.x + 0.24;
+    rp.y = lp.y;
+    const prevRx = rp.x;
+    simUlt.setInput('left', { blackhole: true }, null, null, { x: lp.x + 0.1, y: lp.y });
+    simUlt.step(1 / 60);
+    simUlt.clearInput('left');
+    for (let i = 0; i < 12; i += 1) simUlt.step(1 / 60);
+    assert.ok(rp.x < prevRx, 'Black Hole should pull enemy ship inward');
+
+    // Underdog comeback roll when winner leads by >= 2
+    simUlt.scores.left = 1;
+    simUlt.scores.right = 0;
+    simUlt.pendingUnlocks = { left: 0, center: 0, right: 0 };
+    simUlt._damagePlayer('right', 'left', 10, rp.x, rp.y, 'laser', [], true);
+    assert.strictEqual(simUlt.scores.left, 2);
+    assert.strictEqual(simUlt.pendingUnlocks.right, 1, 'Trailing loser should receive 1 underdog slot pick');
+    console.log('[PASS] 3 Ultimates (Supernova, Railbeam, Black Hole), Open-World landmarks & underdog comeback');
 
     console.log('ALL TESTS PASSED');
   } finally {

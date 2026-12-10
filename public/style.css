@@ -211,6 +211,8 @@ body.low-gfx .crt-overlay {
 .pu-vortex { color: #a78bfa; }
 .pu-pierce { color: #fde047; }
 .pu-freeze { color: #7dd3fc; }
+.pu-boost { color: #00f5d4; }
+.pu-nebula { color: #f0c230; }
 
 .ability-badges {
   display: flex;
@@ -236,6 +238,12 @@ body.low-gfx .crt-overlay {
   border-color: var(--steel-dim);
   color: var(--steel);
   opacity: 0.72;
+}
+
+.ab-badge.ab-ultimate {
+  border-color: var(--rebel);
+  color: var(--gold);
+  background: rgba(255, 65, 38, 0.14);
 }
 
 .hud-center {
@@ -974,6 +982,20 @@ body.low-gfx .crt-overlay {
 
 .slot-reel.is-dimmed {
   opacity: 0.38;
+}
+
+.slot-reel.is-ultimate {
+  border-color: var(--rebel);
+  background: rgba(34, 12, 14, 0.92);
+}
+
+.slot-reel.is-ultimate.is-ready:hover {
+  background: rgba(255, 65, 38, 0.22);
+}
+
+.slot-reel.is-ultimate .reel-head span:first-child {
+  color: var(--rebel);
+  font-weight: 700;
 }
 
 .reel-head {

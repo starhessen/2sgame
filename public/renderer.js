@@ -71,6 +71,8 @@
       this.damageEmitAcc = 0;
       this.lastCameraSide = null;
       this.camSwitchFlash = 0;
+      this.supernovaFlash = 0;
+      this.supernovaColor = '#ff8833';
       this.smoothCamX = null;
       this.smoothCamY = null;
       this.lastCamera = { camX: 0, camY: 0, viewW: 1, viewH: 1 };
@@ -544,8 +546,8 @@
         let focusX = wW * 0.5;
         let focusY = wH * 0.5;
         if (me && me.alive) {
-          focusX = me.x;
-          focusY = me.y;
+          focusX = me.x + (me.vx || 0) * 0.14;
+          focusY = me.y + (me.vy || 0) * 0.14;
         } else if (state.players) {
           for (const s of ['left', 'center', 'right']) {
             if (state.players[s] && state.players[s].alive) {
@@ -707,6 +709,7 @@
           const isWormhole = ev.kind === 'wormhole' || ev.kind === 'wormhole_exit' || ev.kind === 'wormhole_return';
           const isEmp = ev.kind === 'emp';
           const isFreeze = ev.kind === 'freeze';
+          const isBeacon = ev.kind === 'beacon';
           if (isEmp) {
             this._spawnShockwave(wx, wy, COLORS.emp, 0.45, 0.45);
             this._spawnParticles(wx, wy, 22, COLORS.emp, 0.72, 0.4, 3.0, 'spark');
@@ -715,6 +718,11 @@
             this._spawnShockwave(wx, wy, COLORS.freeze, 0.36, 0.42);
             this._spawnParticles(wx, wy, 20, COLORS.freeze, 0.6, 0.38, 2.8, 'spark');
             this.triggerShake(6, 0.16);
+          } else if (isBeacon) {
+            this._spawnShockwave(wx, wy, '#f0c230', 0.4, 0.5);
+            this._spawnShockwave(wx, wy, '#ffffff', 0.22, 0.32);
+            this._spawnParticles(wx, wy, 24, '#f0c230', 0.78, 0.48, 3.2, 'spark');
+            this.triggerShake(9, 0.2);
           } else if (isWormhole) {
             if (onThisScreen) {
               this._spawnShockwave(wx, wy, COLORS.wormhole, 0.18, 0.38);
@@ -743,6 +751,49 @@
         case 'arena_expand': {
           this.triggerShake(14, 0.45);
           this._spawnShockwave(wx, wy, COLORS.amber, 0.45, 0.6);
+          break;
+        }
+        case 'supernova_charge': {
+          if (onThisScreen) {
+            this._spawnParticles(wx, wy, 18, '#f0c230', 0.42, 0.35, 3.0, 'spark');
+            this._spawnShockwave(wx, wy, '#ff4126', 0.22, 0.35);
+          }
+          this.triggerShake(5, 0.25);
+          break;
+        }
+        case 'supernova_blast': {
+          this.supernovaFlash = 0.85;
+          this.supernovaColor = '#ff8833';
+          this._spawnShockwave(wx, wy, '#ffffff', 0.95, 0.42);
+          this._spawnShockwave(wx, wy, '#f0c230', 1.25, 0.62);
+          this._spawnShockwave(wx, wy, '#ff4126', 1.45, 0.78);
+          this._spawnParticles(wx, wy, 32, '#ffd180', 1.15, 0.65, 4.0, 'spark');
+          this._spawnParticles(wx, wy, 22, '#ff6b2b', 0.58, 0.55, 14, 'fire');
+          this._spawnParticles(wx, wy, 12, '#3a3d42', 0.28, 0.9, 15, 'smoke');
+          this.triggerShake(26, 0.55);
+          if (window.SpaceParallax && window.SpaceParallax.flash) {
+            window.SpaceParallax.flash(1.2, 0xff7722);
+            window.SpaceParallax.recoil(2.0);
+          }
+          break;
+        }
+        case 'railbeam_charge': {
+          if (onThisScreen) {
+            const c = ev.side === 'right' ? COLORS.right : ev.side === 'center' ? COLORS.center : COLORS.left;
+            this._spawnParticles(wx, wy, 12, c, 0.35, 0.25, 2.4, 'spark');
+          }
+          this.triggerShake(4, 0.18);
+          break;
+        }
+        case 'railbeam_fire': {
+          const c = ev.side === 'right' ? COLORS.right : ev.side === 'center' ? COLORS.center : COLORS.left;
+          this.supernovaFlash = Math.max(this.supernovaFlash, 0.28);
+          this.supernovaColor = c;
+          this.triggerShake(18, 0.35);
+          if (window.SpaceParallax && window.SpaceParallax.flash) {
+            window.SpaceParallax.flash(0.9, 0x38ff62);
+            window.SpaceParallax.recoil(1.3);
+          }
           break;
         }
         default:
@@ -791,6 +842,7 @@
       this.shakeTime = 0;
       this.lastCameraSide = null;
       this.camSwitchFlash = 0;
+      this.supernovaFlash = 0;
       this.smoothCamX = null;
       this.smoothCamY = null;
       this.lastCamera = { camX: 0, camY: 0, viewW: 1, viewH: 1 };
@@ -812,6 +864,9 @@
       this.lastCameraSide = cameraSide;
       if (this.camSwitchFlash > 0) {
         this.camSwitchFlash = Math.max(0, this.camSwitchFlash - dt);
+      }
+      if (this.supernovaFlash > 0) {
+        this.supernovaFlash = Math.max(0, this.supernovaFlash - dt * 1.4);
       }
 
       this._updateEffects(dt, state, cameraSide, bezelGap);
@@ -839,15 +894,20 @@
       if (state) {
         if (state.arenaExpanded) {
           this._drawOpenWorldGrid(ctx, state, cameraSide, bezelGap);
+          this._drawNebulaZones(ctx, state.nebulaZones || [], cameraSide, bezelGap, timeSec);
           this._drawArenaBounds(ctx, state, cameraSide, bezelGap);
           this._drawPortals(ctx, state.portals || [], cameraSide, bezelGap, timeSec);
+          this._drawBoostGates(ctx, state.boostGates || [], cameraSide, bezelGap, timeSec);
+          this._drawSectorBeacon(ctx, state.sectorBeacon, cameraSide, bezelGap, timeSec);
           this._drawObstacles(ctx, state.obstacles || [], cameraSide, bezelGap);
         }
+        this._drawBlackHoles(ctx, state.blackHoles || [], cameraSide, bezelGap, timeSec);
         this._drawTurrets(ctx, state.turrets || [], cameraSide, bezelGap, timeSec);
         this._drawMines(ctx, state.mines || [], cameraSide, bezelGap, timeSec);
         this._drawPowerups(ctx, state.powerups || [], cameraSide, bezelGap, timeSec);
         this._drawDashGhosts(ctx, cameraSide, bezelGap);
         this._drawProjectiles(ctx, state.projectiles || [], cameraSide, bezelGap);
+        this._drawBeams(ctx, state.beams || [], cameraSide, bezelGap, timeSec);
 
         if (phase !== 'calibration' && state.players) {
           for (const pSide of ['left', 'center', 'right']) {
@@ -877,6 +937,20 @@
         ctx.save();
         ctx.fillStyle = `rgba(217, 70, 239, ${flashAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
+        ctx.restore();
+      }
+
+      if (this.supernovaFlash > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = this.supernovaColor || '#ff8833';
+        ctx.globalAlpha = clamp(this.supernovaFlash * 0.65, 0, 0.72);
+        ctx.fillRect(0, 0, this.width, this.height);
+        if (this.supernovaFlash > 0.52) {
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = (this.supernovaFlash - 0.52) * 1.1;
+          ctx.fillRect(0, 0, this.width, this.height);
+        }
         ctx.restore();
       }
     }
@@ -1409,6 +1483,34 @@
         ctx.restore();
       }
 
+      if (player.boostTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#00f5d4';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([8, 4]);
+        ctx.rotate(timeSec * 6.0);
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 1.7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (player.supernovaCharge > 0) {
+        const ratio = clamp(player.supernovaCharge / 0.85, 0, 1);
+        ctx.save();
+        ctx.strokeStyle = '#ff4126';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * (1.2 + ratio * 2.4), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * (0.9 + (1 - ratio) * 0.8), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Orient & bank shuttle + draw additive plasma thrusters + cached studio-lit sprite
       ctx.save();
       ctx.rotate(angle);
@@ -1763,7 +1865,7 @@
       for (const enemySide of activeList) {
         if (enemySide === ownSide) continue;
         const enemy = players[enemySide];
-        if (!enemy || !enemy.alive || enemy.cloak > 0) continue;
+        if (!enemy || !enemy.alive || enemy.cloak > 0 || enemy.inNebula) continue;
 
         const enemyPos = this.worldToScreen(enemy.x, enemy.y, viewSide, bezelGap);
         if (
@@ -2019,6 +2121,225 @@
       }
     }
 
+    _drawNebulaZones(ctx, zones, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const nb of zones) {
+        const pos = this.worldToScreen(nb.x, nb.y, viewSide, bezelGap);
+        const r = (nb.r || 0.26) * unitScale;
+        if (!this.isScreenPointVisible(pos.x, pos.y, r + 30)) continue;
+
+        const baseColor = nb.kind === 'teal' ? '#00f5d4' : '#f0c230';
+        const pulse = 0.88 + 0.12 * Math.sin(timeSec * 1.6 + nb.id);
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.fillStyle = baseColor;
+        ctx.globalAlpha = 0.055 * pulse;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.08 * pulse;
+        ctx.beginPath();
+        ctx.arc(-r * 0.18, r * 0.12, r * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = baseColor;
+        ctx.globalAlpha = 0.26;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([8, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 0.55;
+        ctx.font = '700 9px "Courier New", "Consolas", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('NEBEL // TARN', 0, -r + 14);
+        ctx.restore();
+      }
+    }
+
+    _drawBoostGates(ctx, gates, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const gate of gates) {
+        const pos = this.worldToScreen(gate.x, gate.y, viewSide, bezelGap);
+        const r = Math.max(16, (gate.r || 0.085) * unitScale);
+        if (!this.isScreenPointVisible(pos.x, pos.y, r + 30)) continue;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.strokeStyle = '#00f5d4';
+        ctx.lineWidth = 2.2;
+        ctx.save();
+        ctx.rotate(timeSec * 2.2);
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#00f5d4';
+        ctx.font = '700 9px "Courier New", "Consolas", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('BOOST', 0, 3);
+        ctx.restore();
+      }
+    }
+
+    _drawSectorBeacon(ctx, beacon, viewSide, bezelGap, timeSec) {
+      if (!beacon) return;
+      const unitScale = this._getUnitScale();
+      const pos = this.worldToScreen(beacon.x, beacon.y, viewSide, bezelGap);
+      const r = Math.max(24, (beacon.r || 0.2) * unitScale);
+      if (!this.isScreenPointVisible(pos.x, pos.y, r + 40)) return;
+
+      const ownerColor = beacon.owner === 'right'
+        ? COLORS.right
+        : beacon.owner === 'center'
+          ? COLORS.center
+          : beacon.owner === 'left'
+            ? COLORS.left
+            : COLORS.amber;
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+
+      ctx.strokeStyle = ownerColor;
+      ctx.globalAlpha = beacon.cooldown > 0 ? 0.25 : 0.45;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (beacon.progress > 0 && beacon.cooldown <= 0) {
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = ownerColor;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.92, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(beacon.progress, 0, 1));
+        ctx.stroke();
+      }
+
+      const pulse = 0.78 + 0.22 * Math.sin(timeSec * 4.5);
+      ctx.globalAlpha = beacon.cooldown > 0 ? 0.4 : pulse;
+      ctx.strokeStyle = COLORS.amber;
+      ctx.fillStyle = 'rgba(12, 16, 22, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        const hx = Math.cos(a) * 14;
+        const hy = Math.sin(a) * 14;
+        if (i === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = ownerColor;
+      ctx.font = '700 9px "Courier New", "Consolas", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(beacon.cooldown > 0 ? `BEACON ${Math.ceil(beacon.cooldown)}s` : 'SECTOR BEACON', 0, -r + 13);
+      ctx.restore();
+    }
+
+    _drawBlackHoles(ctx, blackHoles, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const bh of blackHoles) {
+        const pos = this.worldToScreen(bh.x, bh.y, viewSide, bezelGap);
+        const r = Math.max(24, (bh.r || 0.34) * unitScale);
+        if (!this.isScreenPointVisible(pos.x, pos.y, r + 40)) continue;
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+
+        ctx.strokeStyle = 'rgba(167, 139, 250, 0.32)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 8]);
+        ctx.save();
+        ctx.rotate(timeSec * 1.9);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.rotate(-timeSec * 4.2);
+        ctx.strokeStyle = '#f0c230';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = '#030407';
+        ctx.strokeStyle = '#d946ef';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    _drawBeams(ctx, beams, viewSide, bezelGap, timeSec) {
+      const unitScale = this._getUnitScale();
+      for (const b of beams) {
+        const start = this.worldToScreen(b.x, b.y, viewSide, bezelGap);
+        const ex = b.x + Math.cos(b.angle || 0) * 5.0;
+        const ey = b.y + Math.sin(b.angle || 0) * 5.0;
+        const end = this.worldToScreen(ex, ey, viewSide, bezelGap);
+        const ownerColor = b.owner === 'right' ? COLORS.right : b.owner === 'center' ? COLORS.center : COLORS.left;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        if (b.state === 'charging') {
+          ctx.strokeStyle = ownerColor;
+          ctx.globalAlpha = 0.45 + 0.4 * Math.sin(timeSec * 28);
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 8]);
+          ctx.beginPath();
+          ctx.moveTo(start.x, start.y);
+          ctx.lineTo(end.x, end.y);
+          ctx.stroke();
+        } else {
+          const beamW = Math.max(18, 0.068 * unitScale);
+          ctx.strokeStyle = ownerColor;
+          ctx.globalAlpha = 0.42;
+          ctx.lineWidth = beamW * 1.9;
+          ctx.beginPath();
+          ctx.moveTo(start.x, start.y);
+          ctx.lineTo(end.x, end.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = ownerColor;
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = beamW;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = beamW * 0.42;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     _drawArenaBounds(ctx, state, viewSide, bezelGap) {
       const tl = this.worldToScreen(0, 0, viewSide, bezelGap);
       const br = this.worldToScreen(state.worldWidth, state.worldHeight, viewSide, bezelGap);
@@ -2132,9 +2453,9 @@
     }
 
     _drawMinimap(ctx, state, localSide) {
-      const wW = state.worldWidth || 3.6;
-      const wH = state.worldHeight || 2.2;
-      const mapW = 152;
+      const wW = state.worldWidth || 4.2;
+      const wH = state.worldHeight || 2.4;
+      const mapW = 176;
       const mapH = Math.round(mapW * (wH / wW));
       const mx = this.width - mapW - 18;
       const my = this.height - mapH - 18;
@@ -2145,6 +2466,13 @@
       ctx.lineWidth = 1.2;
       ctx.fillRect(mx, my, mapW, mapH);
       ctx.strokeRect(mx, my, mapW, mapH);
+
+      for (const nb of state.nebulaZones || []) {
+        ctx.fillStyle = nb.kind === 'teal' ? 'rgba(0, 245, 212, 0.16)' : 'rgba(240, 194, 48, 0.16)';
+        ctx.beginPath();
+        ctx.arc(mx + (nb.x / wW) * mapW, my + (nb.y / wH) * mapH, (nb.r / wW) * mapW, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       const cam = this.lastCamera;
       if (cam) {
@@ -2171,16 +2499,54 @@
         ctx.fill();
       }
 
+      ctx.fillStyle = '#00f5d4';
+      for (const gate of state.boostGates || []) {
+        ctx.fillRect(mx + (gate.x / wW) * mapW - 2, my + (gate.y / wH) * mapH - 2, 4, 4);
+      }
+
+      if (state.sectorBeacon) {
+        const b = state.sectorBeacon;
+        const bx = mx + (b.x / wW) * mapW;
+        const by = my + (b.y / wH) * mapH;
+        ctx.strokeStyle = b.owner === 'right' ? COLORS.right : b.owner === 'center' ? COLORS.center : b.owner === 'left' ? COLORS.left : COLORS.amber;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 4);
+        ctx.lineTo(bx + 4, by);
+        ctx.lineTo(bx, by + 4);
+        ctx.lineTo(bx - 4, by);
+        ctx.closePath();
+        ctx.stroke();
+      }
+
       ctx.fillStyle = '#5cc8ff';
       for (const pu of state.powerups || []) {
         ctx.fillRect(mx + (pu.x / wW) * mapW - 1.5, my + (pu.y / wH) * mapH - 1.5, 3, 3);
       }
 
+      const portals = state.portals || [];
+      if (portals.length >= 2) {
+        ctx.strokeStyle = 'rgba(217, 70, 239, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(mx + (portals[0].x / wW) * mapW, my + (portals[0].y / wH) * mapH);
+        ctx.lineTo(mx + (portals[1].x / wW) * mapW, my + (portals[1].y / wH) * mapH);
+        ctx.stroke();
+      }
       ctx.strokeStyle = COLORS.wormhole;
       ctx.lineWidth = 1.4;
-      for (const pt of state.portals || []) {
+      for (const pt of portals) {
         ctx.beginPath();
         ctx.arc(mx + (pt.x / wW) * mapW, my + (pt.y / wH) * mapH, 3.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      for (const bh of state.blackHoles || []) {
+        ctx.strokeStyle = '#a78bfa';
+        ctx.fillStyle = '#050508';
+        ctx.beginPath();
+        ctx.arc(mx + (bh.x / wW) * mapW, my + (bh.y / wH) * mapH, 3.8, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
       }
 
@@ -2192,7 +2558,7 @@
       for (const s of state.activeSides || ['left', 'right']) {
         const p = state.players && state.players[s];
         if (!p || !p.alive) continue;
-        if (s !== localSide && p.cloak > 0) continue;
+        if (s !== localSide && (p.cloak > 0 || p.inNebula)) continue;
         ctx.fillStyle = s === 'right' ? COLORS.right : s === 'center' ? COLORS.center : COLORS.left;
         const px = mx + (p.x / wW) * mapW;
         const py = my + (p.y / wH) * mapH;

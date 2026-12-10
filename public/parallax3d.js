@@ -603,10 +603,168 @@ function buildAsteroids(rand, count) {
   return asteroids;
 }
 
+function buildOrbitalStation(hullTex, greenGlowTex) {
+  const station = new THREE.Group();
+  const hullMat = new THREE.MeshLambertMaterial({
+    map: hullTex,
+    color: 0x7f8896
+  });
+  const trenchMat = new THREE.MeshLambertMaterial({
+    map: hullTex,
+    color: 0x383f4a
+  });
+
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(9.6, 20, 14), hullMat);
+  station.add(sphere);
+
+  const equatorialTrench = new THREE.Mesh(new THREE.TorusGeometry(9.62, 0.36, 8, 32), trenchMat);
+  equatorialTrench.rotation.x = Math.PI * 0.5;
+  station.add(equatorialTrench);
+
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 1.4, 1.1, 16), trenchMat);
+  dish.rotation.x = Math.PI * 0.5;
+  dish.rotation.z = -0.3;
+  dish.position.set(3.2, 3.6, 7.6);
+  station.add(dish);
+
+  const reactorGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: greenGlowTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  reactorGlow.position.set(3.4, 3.8, 8.6);
+  reactorGlow.scale.set(5.4, 5.4, 1);
+  station.add(reactorGlow);
+
+  station.position.set(-34, 21, -162);
+  station.rotation.set(0.16, 0.42, -0.06);
+  return { station, reactorGlow };
+}
+
+function buildFighterSquadron(hullTex, glowTex, isImperial) {
+  const squad = new THREE.Group();
+  const bodyMat = new THREE.MeshLambertMaterial({
+    map: hullTex,
+    color: isImperial ? 0x6f7885 : 0xb8b2a6
+  });
+  const panelMat = new THREE.MeshLambertMaterial({
+    color: isImperial ? 0x202630 : 0x8d3428
+  });
+
+  const offsets = [
+    [0, 0, 0],
+    [-2.4, 0.9, -1.5],
+    [-2.4, -0.9, 1.5]
+  ];
+
+  for (const [ox, oy, oz] of offsets) {
+    const fighter = new THREE.Group();
+    if (isImperial) {
+      const pod = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), bodyMat);
+      fighter.add(pod);
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 1.1), panelMat);
+      wingL.position.z = -0.75;
+      fighter.add(wingL);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 1.1), panelMat);
+      wingR.position.z = 0.75;
+      fighter.add(wingR);
+    } else {
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.9, 6), bodyMat);
+      nose.rotation.z = -Math.PI / 2;
+      fighter.add(nose);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 1.95), panelMat);
+      wing.position.set(-0.35, 0, 0);
+      fighter.add(wing);
+    }
+    const engine = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    engine.position.set(isImperial ? 0.65 : -1.0, 0, 0);
+    engine.scale.set(1.15, 1.15, 1);
+    fighter.add(engine);
+
+    fighter.position.set(ox, oy, oz);
+    squad.add(fighter);
+  }
+  return squad;
+}
+
+function buildRelaySatellite(hullTex, warmGlowTex) {
+  const sat = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ map: hullTex, color: 0x8b95a2 });
+  const solarMat = new THREE.MeshLambertMaterial({ color: 0x2a4168 });
+
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 2.1, 8), mat);
+  sat.add(core);
+
+  const dish = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.55, 10, 1, true), mat);
+  dish.position.set(0, 1.35, 0);
+  dish.rotation.x = Math.PI;
+  sat.add(dish);
+
+  const wingL = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 1.1), solarMat);
+  wingL.position.set(-2.5, 0, 0);
+  sat.add(wingL);
+  const wingR = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 1.1), solarMat);
+  wingR.position.set(2.5, 0, 0);
+  sat.add(wingR);
+
+  const beacon = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: warmGlowTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  beacon.position.set(0, 1.75, 0);
+  beacon.scale.set(1.8, 1.8, 1);
+  sat.add(beacon);
+
+  sat.position.set(28, -17, -56);
+  sat.rotation.set(0.35, -0.4, 0.25);
+  return { sat, beacon };
+}
+
+function buildInstancedAsteroidBelt(rand) {
+  const count = 22;
+  const rockTex = createAsteroidRockTexture(rand);
+  const geo = new THREE.DodecahedronGeometry(0.85, 0);
+  const mat = new THREE.MeshLambertMaterial({
+    map: rockTex,
+    color: 0x7e7870
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  const dummy = new THREE.Object3D();
+
+  for (let i = 0; i < count; i += 1) {
+    const t = i / (count - 1);
+    const px = -72 + t * 144 + (rand() - 0.5) * 8;
+    const py = Math.sin(t * Math.PI * 1.4 - 0.5) * 20 + (rand() - 0.5) * 6;
+    const pz = -138 + rand() * 30;
+    const sc = 0.65 + rand() * 1.25;
+    dummy.position.set(px, py, pz);
+    dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+    dummy.scale.set(sc * (0.8 + rand() * 0.4), sc * (0.8 + rand() * 0.4), sc);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  return mesh;
+}
+
 function createParallaxController() {
   const canvas = document.getElementById('bg-3d-canvas');
   if (!canvas) {
-    return { update() {}, resize() {}, recoil() {} };
+    return { update() {}, resize() {}, recoil() {}, flash() {} };
   }
 
   let renderer;
@@ -635,7 +793,7 @@ function createParallaxController() {
     camera.position.set(-15, 0, 20);
   } catch (err) {
     console.warn('SpaceParallax WebGL disabled:', err);
-    return { update() {}, resize() {}, recoil() {} };
+    return { update() {}, resize() {}, recoil() {}, flash() {} };
   }
 
   const rand = mulberry32(1977);
@@ -651,6 +809,10 @@ function createParallaxController() {
   const rimLight = new THREE.DirectionalLight(0x4c73a8, 0.68);
   rimLight.position.set(-45, -22, -12);
   scene.add(rimLight);
+
+  const flashLight = new THREE.PointLight(0xff8833, 0, 260, 1.2);
+  flashLight.position.set(0, 0, -35);
+  scene.add(flashLight);
 
   // Far Milky Way / cosmic dust plane
   const nebulaMat = new THREE.MeshBasicMaterial({
@@ -705,9 +867,30 @@ function createParallaxController() {
     [1.0, 'rgba(0, 0, 0, 0)']
   ]);
 
+  const greenGlowTex = createRadialGlowTexture(64, [
+    [0.0, 'rgba(215, 255, 225, 1.0)'],
+    [0.32, 'rgba(68, 255, 118, 0.85)'],
+    [0.7, 'rgba(38, 190, 82, 0.24)'],
+    [1.0, 'rgba(0, 0, 0, 0)']
+  ]);
+
   const rebelShip = buildRebelBlockadeRunner(hullTex, warmGlowTex);
   const imperialShip = buildImperialStarDestroyer(hullTex, ionGlowTex);
-  scene.add(rebelShip, imperialShip);
+  const { station: orbitalStation, reactorGlow } = buildOrbitalStation(hullTex, greenGlowTex);
+  const rebelSquadron = buildFighterSquadron(hullTex, warmGlowTex, false);
+  const imperialSquadron = buildFighterSquadron(hullTex, ionGlowTex, true);
+  const { sat: relaySat, beacon: relayBeacon } = buildRelaySatellite(hullTex, warmGlowTex);
+  const beltMesh = buildInstancedAsteroidBelt(rand);
+
+  scene.add(
+    rebelShip,
+    imperialShip,
+    orbitalStation,
+    rebelSquadron,
+    imperialSquadron,
+    relaySat,
+    beltMesh
+  );
 
   const asteroids = buildAsteroids(rand, 12);
   for (const a of asteroids) {
@@ -721,6 +904,7 @@ function createParallaxController() {
   let smoothYaw = 0;
   let smoothFov = 52;
   let recoilAmount = 0;
+  let flashAmount = 0;
   let externalDriveActive = false;
   let lastIdleAt = performance.now();
   let lastRenderAt = 0;
@@ -755,6 +939,11 @@ function createParallaxController() {
 
   function recoil(strength = 0.7) {
     recoilAmount = clamp(recoilAmount + strength, 0, 2.2);
+  }
+
+  function flash(strength = 1.0, colorHex = 0xff8833) {
+    flashAmount = clamp(Math.max(flashAmount, strength), 0, 2.0);
+    flashLight.color.setHex(colorHex);
   }
 
   function stepScene(state, dt, viewSide, nowMs, ownSide = viewSide, snapCamera = false) {
@@ -859,6 +1048,33 @@ function createParallaxController() {
     imperialShip.position.x = 46 - Math.sin(tSec * 0.08) * 2.2;
     imperialShip.position.y = -11 + Math.sin(tSec * 0.12) * 0.6;
 
+    orbitalStation.rotation.y += dt * 0.008;
+    const pulse = 0.7 + 0.3 * Math.sin(tSec * 2.2);
+    reactorGlow.scale.set(5.4 * pulse, 5.4 * pulse, 1);
+
+    const rebCycle = ((tSec * 4.5) % 140) - 70;
+    rebelSquadron.position.set(rebCycle, 9 + Math.sin(tSec * 0.4) * 1.8, -58);
+    rebelSquadron.rotation.set(0.08, 0.15, Math.sin(tSec * 0.6) * 0.14);
+
+    const impCycle = 70 - ((tSec * 5.0) % 140);
+    imperialSquadron.position.set(impCycle, -9 + Math.cos(tSec * 0.36) * 1.6, -74);
+    imperialSquadron.rotation.set(-0.08, Math.PI - 0.12, Math.cos(tSec * 0.55) * 0.14);
+
+    relaySat.rotation.y += dt * 0.24;
+    relaySat.rotation.z = 0.25 + Math.sin(tSec * 0.5) * 0.06;
+    const bPulse = 0.5 + 0.5 * Math.sin(tSec * 5.0);
+    relayBeacon.scale.set(1.2 + bPulse * 0.9, 1.2 + bPulse * 0.9, 1);
+
+    beltMesh.rotation.z += dt * 0.006;
+
+    if (flashAmount > 0) {
+      flashAmount = Math.max(0, flashAmount - dt * 2.8);
+      flashLight.intensity = flashAmount * 14;
+      flashLight.position.set(smoothX, smoothY, -28);
+    } else if (flashLight.intensity !== 0) {
+      flashLight.intensity = 0;
+    }
+
     nearDust.position.z = (tSec * 1.4) % 10;
 
     for (const a of asteroids) {
@@ -908,7 +1124,7 @@ function createParallaxController() {
 
   requestAnimationFrame(idleLoop);
 
-  return { update, resize, recoil, setLowPowerMode, isLowPowerMode };
+  return { update, resize, recoil, flash, setLowPowerMode, isLowPowerMode };
 }
 
 window.SpaceParallax = createParallaxController();

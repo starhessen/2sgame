@@ -76,6 +76,24 @@ body {
   pointer-events: auto;
 }
 
+.perf-pill {
+  padding: 0.22rem 0.55rem;
+  border-radius: 6px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: rgba(12, 16, 32, 0.78);
+  border: 1px solid rgba(120, 160, 255, 0.2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.perf-pill.perf-warn {
+  color: var(--amber);
+  border-color: rgba(255, 209, 59, 0.45);
+}
+
 .hud-player-tag {
   padding: 0.25rem 0.65rem;
   border-radius: 999px;

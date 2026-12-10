@@ -4,12 +4,14 @@
   const COLORS = {
     bg: '#06070f',
     grid: 'rgba(60, 110, 210, 0.09)',
-    gridAccent: 'rgba(0, 240, 255, 0.14)',
     left: '#00f0ff',
+    leftGlow: 'rgba(0, 240, 255, 0.28)',
     leftCore: '#d9feff',
     right: '#ff2a85',
+    rightGlow: 'rgba(255, 42, 133, 0.28)',
     rightCore: '#ffd6e8',
     calibration: '#ffd13b',
+    calibrationGlow: 'rgba(255, 209, 59, 0.3)',
     calibrationCore: '#fff9d6',
     shield: '#00f0ff',
     rapid: '#ffd13b',
@@ -19,7 +21,8 @@
   };
 
   const MAX_AIM_ANGLE = 0.49;
-  const TRAIL_MAX_POINTS = 14;
+  const TRAIL_MAX_POINTS = 10;
+  const MAX_PARTICLES = 120;
   const CULL_MARGIN_PX = 180;
 
   function clamp(val, min, max) {
@@ -29,10 +32,11 @@
   class CrossScreenRenderer {
     constructor(canvas) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext('2d');
+      this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
       this.width = window.innerWidth;
       this.height = window.innerHeight;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Cap DPR at 1.5 to avoid 4x pixel fill-rate cost on scaled laptops
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
       this.particles = [];
       this.shockwaves = [];
@@ -43,7 +47,12 @@
       this.shakeDuration = 0.22;
       this.shakeMagnitude = 0;
 
-      this.stars = this._createStars(55);
+      // Offscreen cached background (rebuilt only on resize or side change)
+      this.bgCanvas = document.createElement('canvas');
+      this.bgCtx = this.bgCanvas.getContext('2d', { alpha: false });
+      this.bgCachedSide = null;
+
+      this.stars = this._createStars(42);
       this.resize();
     }
 
@@ -53,21 +62,87 @@
         stars.push({
           x: Math.random(),
           y: Math.random(),
-          r: 0.6 + Math.random() * 1.4,
-          alpha: 0.15 + Math.random() * 0.35,
-          phase: Math.random() * Math.PI * 2
+          r: 0.7 + Math.random() * 1.2,
+          alpha: 0.16 + Math.random() * 0.3
         });
       }
       return stars;
     }
 
     resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.canvas.width = Math.floor(this.width * this.dpr);
       this.canvas.height = Math.floor(this.height * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      this.bgCanvas.width = Math.max(1, Math.floor(this.width * this.dpr));
+      this.bgCanvas.height = Math.max(1, Math.floor(this.height * this.dpr));
+      this.bgCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.bgCachedSide = null;
+    }
+
+    _rebuildBackgroundCache(side) {
+      const ctx = this.bgCtx;
+      const w = this.width;
+      const h = this.height;
+
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle radial glow
+      const grad = ctx.createRadialGradient(
+        side === 'left' ? w * 0.85 : w * 0.15,
+        h * 0.5,
+        20,
+        w * 0.5,
+        h * 0.5,
+        Math.max(w, h) * 0.85
+      );
+      grad.addColorStop(0, side === 'left' ? 'rgba(0, 140, 255, 0.08)' : 'rgba(255, 42, 133, 0.08)');
+      grad.addColorStop(1, 'rgba(6, 7, 15, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle cyber grid
+      const gridStep = Math.max(52, Math.round(Math.min(w, h) / 13));
+      ctx.strokeStyle = COLORS.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += gridStep) {
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, h);
+      }
+      for (let y = 0; y <= h; y += gridStep) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(w, y + 0.5);
+      }
+      ctx.stroke();
+
+      // Static ambient stars baked into background cache
+      for (const s of this.stars) {
+        ctx.fillStyle = `rgba(180, 220, 255, ${s.alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Glowing transition seam on the inner monitor edge
+      const seamX = side === 'left' ? w - 2 : 2;
+      const seamGrad = ctx.createLinearGradient(0, 0, 0, h);
+      const seamColor = side === 'left' ? 'rgba(0, 240, 255, 0.42)' : 'rgba(255, 42, 133, 0.42)';
+      seamGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      seamGrad.addColorStop(0.5, seamColor);
+      seamGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.strokeStyle = seamGrad;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(seamX, 0);
+      ctx.lineTo(seamX, h);
+      ctx.stroke();
+
+      this.bgCachedSide = side;
     }
 
     /**
@@ -107,56 +182,66 @@
       const wx = typeof ev.x === 'number' ? ev.x : 0.5;
       const wy = typeof ev.y === 'number' ? ev.y : 0.5;
       const pos = this.worldToScreen(wx, wy, viewSide, bezelGap);
-      const onThisScreen = this.isScreenPointVisible(pos.x, pos.y, 120);
+      const onThisScreen = this.isScreenPointVisible(pos.x, pos.y, 140);
 
       switch (ev.event) {
         case 'shoot': {
           if (onThisScreen) {
             const color = ev.side === 'right' ? COLORS.right : COLORS.left;
-            this._spawnParticles(wx, wy, 7, color, 0.25, 0.16, 2.2);
+            this._spawnParticles(wx, wy, 5, color, 0.25, 0.15, 2.2);
           }
           break;
         }
         case 'bounce': {
-          const color = ev.side === 'right'
-            ? COLORS.right
-            : ev.side === 'left'
-              ? COLORS.left
-              : COLORS.calibration;
-          this._spawnParticles(wx, wy, 14, color, 0.42, 0.28, 2.6);
-          this._spawnShockwave(wx, wy, color, 0.055, 0.22);
+          if (onThisScreen) {
+            const color = ev.side === 'right'
+              ? COLORS.right
+              : ev.side === 'left'
+                ? COLORS.left
+                : COLORS.calibration;
+            this._spawnParticles(wx, wy, 10, color, 0.42, 0.25, 2.5);
+            this._spawnShockwave(wx, wy, color, 0.055, 0.2);
+          }
           break;
         }
         case 'hit': {
           const hitColor = ev.side === 'right' ? COLORS.right : COLORS.left;
-          this._spawnParticles(wx, wy, 28, hitColor, 0.65, 0.42, 3.6);
-          this._spawnParticles(wx, wy, 12, COLORS.white, 0.5, 0.26, 2.4);
-          this._spawnShockwave(wx, wy, hitColor, 0.11, 0.3);
+          if (onThisScreen) {
+            this._spawnParticles(wx, wy, 20, hitColor, 0.65, 0.38, 3.4);
+            this._spawnParticles(wx, wy, 8, COLORS.white, 0.48, 0.24, 2.2);
+            this._spawnShockwave(wx, wy, hitColor, 0.11, 0.28);
+          }
           if (onThisScreen || ev.side === viewSide) {
-            this.triggerShake(13, 0.22);
+            this.triggerShake(12, 0.2);
           } else {
             this.triggerShake(4, 0.12);
           }
           break;
         }
         case 'dash': {
-          const color = ev.side === 'right' ? COLORS.right : COLORS.left;
-          this._spawnParticles(wx, wy, 16, color, 0.36, 0.26, 2.8);
-          this._spawnShockwave(wx, wy, color, 0.07, 0.22);
+          if (onThisScreen) {
+            const color = ev.side === 'right' ? COLORS.right : COLORS.left;
+            this._spawnParticles(wx, wy, 12, color, 0.36, 0.24, 2.6);
+            this._spawnShockwave(wx, wy, color, 0.07, 0.2);
+          }
           break;
         }
         case 'powerup': {
-          const color = COLORS[ev.kind] || COLORS.emerald || '#39ff9c';
-          this._spawnParticles(wx, wy, 22, color, 0.48, 0.38, 3.0);
-          this._spawnShockwave(wx, wy, color, 0.1, 0.34);
+          if (onThisScreen) {
+            const color = COLORS[ev.kind] || COLORS.heal;
+            this._spawnParticles(wx, wy, 16, color, 0.48, 0.34, 2.8);
+            this._spawnShockwave(wx, wy, color, 0.1, 0.3);
+          }
           break;
         }
         case 'round_win': {
           const winColor = ev.winner === 'right' ? COLORS.right : COLORS.left;
-          this._spawnParticles(wx, wy, 52, winColor, 0.85, 0.72, 4.2);
-          this._spawnParticles(wx, wy, 24, COLORS.amber || '#ffd13b', 0.65, 0.6, 3.2);
-          this._spawnShockwave(wx, wy, winColor, 0.22, 0.52);
-          this.triggerShake(16, 0.34);
+          if (onThisScreen) {
+            this._spawnParticles(wx, wy, 36, winColor, 0.85, 0.65, 4.0);
+            this._spawnParticles(wx, wy, 16, COLORS.rapid, 0.65, 0.55, 3.0);
+            this._spawnShockwave(wx, wy, winColor, 0.22, 0.48);
+          }
+          this.triggerShake(14, 0.3);
           break;
         }
         default:
@@ -166,6 +251,9 @@
 
     _spawnParticles(wx, wy, count, color, speed, life, size) {
       for (let i = 0; i < count; i += 1) {
+        if (this.particles.length >= MAX_PARTICLES) {
+          this.particles.shift();
+        }
         const angle = Math.random() * Math.PI * 2;
         const mag = speed * (0.25 + Math.random() * 0.85);
         this.particles.push({
@@ -207,6 +295,10 @@
       const phase = state ? state.phase : 'lobby';
       const timeSec = nowMs * 0.001;
 
+      if (this.bgCachedSide !== side) {
+        this._rebuildBackgroundCache(side);
+      }
+
       this._updateEffects(dt, state);
 
       // Screen shake offset
@@ -221,13 +313,14 @@
       }
 
       ctx.save();
-      ctx.clearRect(0, 0, this.width, this.height);
-      ctx.fillStyle = COLORS.bg;
-      ctx.fillRect(0, 0, this.width, this.height);
+      if (shakeX !== 0 || shakeY !== 0) {
+        ctx.fillStyle = COLORS.bg;
+        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.translate(shakeX, shakeY);
+      }
 
-      ctx.translate(shakeX, shakeY);
-
-      this._drawBackground(ctx, side, timeSec);
+      // Single fast blit for static background
+      ctx.drawImage(this.bgCanvas, 0, 0, this.width, this.height);
 
       if (phase === 'calibration') {
         this._drawCalibrationGuides(ctx, side, bezelGap, timeSec);
@@ -255,7 +348,7 @@
     }
 
     _updateEffects(dt, state) {
-      // Particles
+      const damp = Math.pow(0.94, dt * 60);
       for (let i = this.particles.length - 1; i >= 0; i -= 1) {
         const p = this.particles[i];
         p.life -= dt;
@@ -265,11 +358,10 @@
         }
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vx *= 0.94;
-        p.vy *= 0.94;
+        p.vx *= damp;
+        p.vy *= damp;
       }
 
-      // Shockwaves
       for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
         const sw = this.shockwaves[i];
         sw.age += dt;
@@ -278,7 +370,6 @@
         }
       }
 
-      // Dash ghosts
       if (state && state.players && state.phase === 'playing') {
         for (const pSide of ['left', 'right']) {
           const player = state.players[pSide];
@@ -290,7 +381,7 @@
               radius: player.radius,
               aimY: player.aimY,
               age: 0,
-              duration: 0.18
+              duration: 0.16
             });
           }
         }
@@ -317,9 +408,9 @@
             this.projectileTrails.set(proj.id, trail);
           }
           const last = trail[trail.length - 1];
-          if (!last || Math.hypot(proj.x - last.x, proj.y - last.y) > 0.002) {
+          if (!last || Math.hypot(proj.x - last.x, proj.y - last.y) > 0.004) {
             trail.push({ x: proj.x, y: proj.y });
-            const maxPts = proj.kind === 'calibration' ? 22 : TRAIL_MAX_POINTS;
+            const maxPts = proj.kind === 'calibration' ? 16 : TRAIL_MAX_POINTS;
             while (trail.length > maxPts) {
               trail.shift();
             }
@@ -333,63 +424,6 @@
       }
     }
 
-    _drawBackground(ctx, side, timeSec) {
-      const w = this.width;
-      const h = this.height;
-
-      // Subtle radial glow
-      const grad = ctx.createRadialGradient(
-        side === 'left' ? w * 0.85 : w * 0.15,
-        h * 0.5,
-        20,
-        w * 0.5,
-        h * 0.5,
-        Math.max(w, h) * 0.85
-      );
-      grad.addColorStop(0, side === 'left' ? 'rgba(0, 140, 255, 0.07)' : 'rgba(255, 42, 133, 0.07)');
-      grad.addColorStop(1, 'rgba(6, 7, 15, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-
-      // Subtle cyber grid
-      const gridStep = Math.max(48, Math.round(Math.min(w, h) / 14));
-      ctx.strokeStyle = COLORS.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += gridStep) {
-        ctx.moveTo(x + 0.5, 0);
-        ctx.lineTo(x + 0.5, h);
-      }
-      for (let y = 0; y <= h; y += gridStep) {
-        ctx.moveTo(0, y + 0.5);
-        ctx.lineTo(w, y + 0.5);
-      }
-      ctx.stroke();
-
-      // Twinkling ambient stars
-      for (const s of this.stars) {
-        const pulse = 0.65 + 0.35 * Math.sin(timeSec * 1.4 + s.phase);
-        ctx.fillStyle = `rgba(180, 220, 255, ${(s.alpha * pulse).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Subtle glowing transition seam on the inner monitor edge
-      const seamX = side === 'left' ? w - 2 : 2;
-      const seamGrad = ctx.createLinearGradient(0, 0, 0, h);
-      const seamColor = side === 'left' ? 'rgba(0, 240, 255, 0.38)' : 'rgba(255, 42, 133, 0.38)';
-      seamGrad.addColorStop(0, 'rgba(0,0,0,0)');
-      seamGrad.addColorStop(0.5, seamColor);
-      seamGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.strokeStyle = seamGrad;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(seamX, 0);
-      ctx.lineTo(seamX, h);
-      ctx.stroke();
-    }
-
     _drawCalibrationGuides(ctx, side, bezelGap, timeSec) {
       const w = this.width;
       const h = this.height;
@@ -398,7 +432,6 @@
 
       ctx.save();
 
-      // Horizontal alignment lines across screen
       const lines = [
         { y: 0.25, label: '25%', main: false },
         { y: 0.5, label: '50% LASER-ACHSE', main: true },
@@ -417,7 +450,6 @@
         ctx.lineTo(w, py);
         ctx.stroke();
 
-        // Crisp solid tick marks at the transition edge
         ctx.setLineDash([]);
         ctx.strokeStyle = line.main ? '#ffd13b' : 'rgba(0, 240, 255, 0.65)';
         ctx.lineWidth = line.main ? 3 : 2;
@@ -426,26 +458,23 @@
         ctx.lineTo(edgeX + inward * (line.main ? 56 : 30), py);
         ctx.stroke();
 
-        // Edge label
         ctx.font = '700 12px "Segoe UI", sans-serif';
         ctx.fillStyle = line.main ? '#ffd13b' : 'rgba(180, 210, 255, 0.7)';
         ctx.textAlign = side === 'left' ? 'right' : 'left';
         ctx.fillText(line.label, edgeX + inward * 64, py - 6);
       }
 
-      // Fine ruler ticks along the transition edge
       ctx.strokeStyle = 'rgba(255, 209, 59, 0.35)';
       ctx.lineWidth = 1;
+      ctx.beginPath();
       for (let i = 1; i < 20; i += 1) {
         const py = (i / 20) * h;
         const len = i % 5 === 0 ? 22 : 10;
-        ctx.beginPath();
         ctx.moveTo(edgeX, py);
         ctx.lineTo(edgeX + inward * len, py);
-        ctx.stroke();
       }
+      ctx.stroke();
 
-      // Edge status label
       const pulse = 0.75 + 0.25 * Math.sin(timeSec * 3);
       ctx.fillStyle = `rgba(255, 209, 59, ${pulse.toFixed(2)})`;
       ctx.font = '800 13px "Cascadia Code", monospace';
@@ -468,6 +497,7 @@
     }
 
     _drawDashGhosts(ctx, viewSide, bezelGap) {
+      if (this.dashGhosts.length === 0) return;
       const unitScale = Math.min(this.width, this.height);
       for (const g of this.dashGhosts) {
         const pos = this.worldToScreen(g.x, g.y, viewSide, bezelGap);
@@ -508,6 +538,7 @@
       const unitScale = Math.min(this.width, this.height);
       const size = player.radius * unitScale;
       const color = playerSide === 'right' ? COLORS.right : COLORS.left;
+      const glow = playerSide === 'right' ? COLORS.rightGlow : COLORS.leftGlow;
       const core = playerSide === 'right' ? COLORS.rightCore : COLORS.leftCore;
       const angle = this._getPlayerAngle(playerSide, player);
 
@@ -530,7 +561,7 @@
         ctx.restore();
       }
 
-      // Power-up indicator rings (rapidFire / tripleShot)
+      // Power-up indicator rings
       if (player.rapidFire > 0) {
         ctx.save();
         ctx.strokeStyle = COLORS.rapid;
@@ -555,16 +586,11 @@
         ctx.restore();
       }
 
-      // Shield Aura
+      // Shield Aura (layered glow without shadowBlur)
       if (player.shield > 0) {
         const pulse = 1 + 0.06 * Math.sin(timeSec * 8);
         const shieldR = size * 1.62 * pulse;
         ctx.save();
-        ctx.shadowColor = COLORS.shield;
-        ctx.shadowBlur = 20;
-        ctx.strokeStyle = 'rgba(0, 240, 255, 0.9)';
-        ctx.fillStyle = 'rgba(0, 240, 255, 0.13)';
-        ctx.lineWidth = 2.5;
         ctx.beginPath();
         for (let i = 0; i < 6; i += 1) {
           const a = (i / 6) * Math.PI * 2 + timeSec * 0.9;
@@ -574,21 +600,23 @@
           else ctx.lineTo(hx, hy);
         }
         ctx.closePath();
+        ctx.fillStyle = 'rgba(0, 240, 255, 0.12)';
         ctx.fill();
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.3)';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.95)';
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Rotate ship
       ctx.rotate(angle);
 
-      // Engine thruster glow
+      // Engine thruster flame
       const speedMag = Math.hypot(player.vx || 0, player.vy || 0);
       const flameLen = (player.dashActive ? 1.55 : 0.65 + Math.min(0.6, speedMag)) * size;
       const flicker = 0.85 + 0.3 * Math.sin(timeSec * 45);
-      ctx.save();
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 14;
       ctx.fillStyle = player.dashActive ? '#ffffff' : color;
       ctx.beginPath();
       ctx.moveTo(-size * 0.62, -size * 0.28);
@@ -596,20 +624,22 @@
       ctx.lineTo(-size * 0.62, size * 0.28);
       ctx.closePath();
       ctx.fill();
-      ctx.restore();
 
-      // Main neon triangle ship
-      ctx.shadowColor = color;
-      ctx.shadowBlur = player.dashActive ? 30 : 20;
-      ctx.fillStyle = 'rgba(8, 14, 28, 0.92)';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
+      // Layered neon glow halo (replaces expensive shadowBlur)
       this._traceTrianglePath(ctx, size);
-      ctx.fill();
+      ctx.strokeStyle = glow;
+      ctx.lineWidth = player.dashActive ? 14 : 10;
+      ctx.lineJoin = 'round';
       ctx.stroke();
 
-      // Bright inner cockpit core
-      ctx.shadowBlur = 10;
+      // Main triangle body + bright edge
+      ctx.fillStyle = 'rgba(8, 14, 28, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Inner cockpit core
       ctx.fillStyle = core;
       ctx.beginPath();
       ctx.moveTo(size * 0.55, 0);
@@ -622,7 +652,12 @@
     }
 
     _drawProjectiles(ctx, projectiles, viewSide, bezelGap) {
+      if (projectiles.length === 0) return;
       const unitScale = Math.min(this.width, this.height);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
 
       for (const proj of projectiles) {
         const trail = this.projectileTrails.get(proj.id) || [
@@ -630,7 +665,6 @@
           { x: proj.x, y: proj.y }
         ];
 
-        // Convert all trail points to screen coordinates and check if any segment is visible
         const screenPts = trail.map((pt) => this.worldToScreen(pt.x, pt.y, viewSide, bezelGap));
         const head = this.worldToScreen(proj.x, proj.y, viewSide, bezelGap);
         screenPts.push(head);
@@ -650,6 +684,11 @@
           : proj.owner === 'right'
             ? COLORS.right
             : COLORS.left;
+        const glow = isCalib
+          ? COLORS.calibrationGlow
+          : proj.owner === 'right'
+            ? COLORS.rightGlow
+            : COLORS.leftGlow;
         const core = isCalib
           ? COLORS.calibrationCore
           : proj.owner === 'right'
@@ -657,58 +696,52 @@
             : COLORS.leftCore;
         const rad = Math.max(4, proj.radius * unitScale);
 
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        // Draw segmented glowing trail so opacity fades smoothly from head to tail
-        for (let i = 1; i < screenPts.length; i += 1) {
-          const p0 = screenPts[i - 1];
-          const p1 = screenPts[i];
-          const t = i / (screenPts.length - 1);
-
-          // Outer neon trail
-          ctx.shadowColor = color;
-          ctx.shadowBlur = 16;
-          ctx.strokeStyle = color;
-          ctx.globalAlpha = t * 0.85;
-          ctx.lineWidth = Math.max(2, rad * 1.45 * t);
+        // Single-path layered glow trail (3 fast strokes instead of 28 shadowBlur passes!)
+        if (screenPts.length >= 2) {
           ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
+          ctx.moveTo(screenPts[0].x, screenPts[0].y);
+          for (let i = 1; i < screenPts.length; i += 1) {
+            ctx.lineTo(screenPts[i].x, screenPts[i].y);
+          }
+
+          // Wide soft neon glow
+          ctx.strokeStyle = glow;
+          ctx.lineWidth = rad * 2.8;
           ctx.stroke();
 
-          // White-hot inner trail
-          ctx.shadowBlur = 0;
+          // Crisp colored beam
+          ctx.strokeStyle = color;
+          ctx.lineWidth = rad * 1.25;
+          ctx.stroke();
+
+          // Hot core
           ctx.strokeStyle = core;
-          ctx.globalAlpha = t * 0.9;
-          ctx.lineWidth = Math.max(1, rad * 0.55 * t);
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
+          ctx.lineWidth = Math.max(1.5, rad * 0.45);
           ctx.stroke();
         }
 
-        // Bright laser head
-        ctx.globalAlpha = 1;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 22;
+        // Laser head (layered circles, zero shadowBlur)
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, rad * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = color;
         ctx.beginPath();
         ctx.arc(head.x, head.y, rad * 0.95, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.shadowBlur = 0;
         ctx.fillStyle = COLORS.white;
         ctx.beginPath();
         ctx.arc(head.x, head.y, rad * 0.48, 0, Math.PI * 2);
         ctx.fill();
-
-        ctx.restore();
       }
+
+      ctx.restore();
     }
 
     _drawPowerups(ctx, powerups, viewSide, bezelGap, timeSec) {
+      if (powerups.length === 0) return;
       const unitScale = Math.min(this.width, this.height);
 
       for (const pu of powerups) {
@@ -723,10 +756,15 @@
         ctx.save();
         ctx.translate(pos.x, pos.y + bob);
 
-        // Outer glowing halo
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 20;
-        ctx.fillStyle = 'rgba(10, 14, 28, 0.88)';
+        // Soft outer halo without shadowBlur
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * pulse * 1.45, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(10, 14, 28, 0.9)';
         ctx.strokeStyle = color;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
@@ -734,8 +772,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // Crisp vector icon inside
-        ctx.shadowBlur = 8;
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
         ctx.lineWidth = 2.4;
@@ -754,7 +790,6 @@
           ctx.closePath();
           ctx.stroke();
         } else if (pu.kind === 'rapid') {
-          // Lightning bolt
           ctx.beginPath();
           ctx.moveTo(s * 0.2, -s);
           ctx.lineTo(-s * 0.55, s * 0.08);
@@ -765,7 +800,6 @@
           ctx.closePath();
           ctx.fill();
         } else if (pu.kind === 'triple') {
-          // Three diverging beams
           for (const a of [-0.45, 0, 0.45]) {
             ctx.beginPath();
             ctx.moveTo(-s * 0.5, 0);
@@ -773,7 +807,6 @@
             ctx.stroke();
           }
         } else if (pu.kind === 'heal') {
-          // Medical cross
           ctx.lineWidth = 3.2;
           ctx.beginPath();
           ctx.moveTo(-s * 0.72, 0);
@@ -788,44 +821,42 @@
     }
 
     _drawShockwaves(ctx, viewSide, bezelGap) {
+      if (this.shockwaves.length === 0) return;
       const unitScale = Math.min(this.width, this.height);
+      ctx.save();
       for (const sw of this.shockwaves) {
         const pos = this.worldToScreen(sw.x, sw.y, viewSide, bezelGap);
         if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
 
         const t = clamp(sw.age / sw.duration, 0, 1);
         const radius = sw.maxRadius * unitScale * (0.15 + 0.85 * t);
-        const alpha = (1 - t) * 0.85;
+        const alpha = (1 - t) * 0.82;
 
-        ctx.save();
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = sw.color;
-        ctx.shadowColor = sw.color;
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = Math.max(1, 3.5 * (1 - t));
+        ctx.lineWidth = Math.max(1.2, 3.5 * (1 - t));
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.restore();
       }
+      ctx.restore();
     }
 
     _drawParticles(ctx, viewSide, bezelGap) {
+      if (this.particles.length === 0) return;
+      ctx.save();
       for (const p of this.particles) {
         const pos = this.worldToScreen(p.x, p.y, viewSide, bezelGap);
-        if (!this.isScreenPointVisible(pos.x, pos.y)) continue;
+        if (!this.isScreenPointVisible(pos.x, pos.y, 60)) continue;
 
         const alpha = clamp(p.life / p.maxLife, 0, 1);
-        ctx.save();
+        const r = p.size * (0.45 + 0.55 * alpha);
+
         ctx.globalAlpha = alpha;
         ctx.fillStyle = p.color;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        ctx.fillRect(pos.x - r, pos.y - r, r * 2, r * 2);
       }
+      ctx.restore();
     }
 
     _drawEnemyMarker(ctx, players, viewSide, bezelGap, timeSec) {

@@ -1,8 +1,12 @@
 'use strict';
 
 (function () {
-  const SERVER_TICK_MS = 1000 / 60;
-  const INPUT_HEARTBEAT_MS = 1000 / 60;
+  const AIM_SEND_INTERVAL_MS = 33; // ~30 Hz cap for mouse aim updates
+  const AIM_EPSILON = 0.004;
+  const MAX_SNAPSHOTS = 16;
+  const MIN_INTERP_DELAY_MS = 28;
+  const MAX_INTERP_DELAY_MS = 85;
+  const MAX_EXTRAPOLATION_SEC = 0.045;
 
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
@@ -24,6 +28,7 @@
   const hudScoreLeft = document.getElementById('hud-score-left');
   const hudScoreRight = document.getElementById('hud-score-right');
   const hudEnemyHp = document.getElementById('hud-enemy-hp');
+  const hudPerf = document.getElementById('hud-perf');
   const btnHudMute = document.getElementById('btn-hud-mute');
   const btnHudFullscreen = document.getElementById('btn-hud-fullscreen');
   const btnHudLobby = document.getElementById('btn-hud-lobby');
@@ -79,14 +84,34 @@
   let scores = { left: 0, right: 0 };
   let manualLobbyOpen = false;
 
-  // Interpolation state
-  let prevState = null;
-  let currState = null;
-  let lastStateAt = performance.now();
+  // Adaptive jitter-buffered snapshot interpolation
+  // Each entry: { time: serverTimeMs, recvAt: localPerfMs, state }
+  const snapshots = [];
+  let clockOffsetMs = null; // serverTime - localPerfNow
+  let interpDelayMs = 36;
+  let lastArrivalAt = 0;
+  let smoothedJitterMs = 4;
   let lastFrameAt = performance.now();
-  let lastInputSentAt = 0;
 
-  // Input tracking (separate keyboard + mouse sources so releasing one doesn't cancel the other)
+  // Perf metrics (updated twice per second)
+  let frameCount = 0;
+  let packetCount = 0;
+  let lastPerfSampleAt = performance.now();
+
+  // Cached HUD values to avoid 60 Hz DOM thrashing
+  const hudCache = {
+    scoreLeft: null,
+    scoreRight: null,
+    hp: null,
+    maxHp: null,
+    sideClass: null,
+    dashPct: null,
+    powerupKey: null,
+    enemyHpText: null,
+    hudHiddenForCalib: null
+  };
+
+  // Input tracking (delta-only sending to prevent Wi-Fi congestion)
   const keyState = {
     up: false,
     down: false,
@@ -100,6 +125,9 @@
     dash: false
   };
   let aimY = null;
+  let lastSentAimY = null;
+  let lastAimSentAt = 0;
+  let aimDirty = false;
 
   function getViewSide() {
     return mySide || preferredSide || 'left';
@@ -134,7 +162,9 @@
 
   function sendInputNow() {
     if (!mySide || phase !== 'playing') return;
-    lastInputSentAt = performance.now();
+    lastSentAimY = aimY;
+    lastAimSentAt = performance.now();
+    aimDirty = false;
     sendMessage({
       type: 'input',
       keys: buildCombinedKeys(),
@@ -151,6 +181,7 @@
     keyState.dash = false;
     mouseState.shoot = false;
     mouseState.dash = false;
+    aimDirty = false;
     sendInputNow();
   }
 
@@ -222,7 +253,7 @@
     });
 
     ws.addEventListener('error', () => {
-      // Close event will trigger reconnect
+      // Close event handles reconnect
     });
   }
 
@@ -233,6 +264,54 @@
       connectWebSocket();
     }, reconnectDelay);
     reconnectDelay = Math.min(3000, Math.round(reconnectDelay * 1.4));
+  }
+
+  function pushSnapshot(msg) {
+    const now = performance.now();
+    packetCount += 1;
+
+    // Measure inter-packet arrival jitter to adapt buffer smoothly on Wi-Fi
+    if (lastArrivalAt > 0) {
+      const gap = now - lastArrivalAt;
+      if (gap < 500) {
+        const deviation = Math.abs(gap - 16.67);
+        smoothedJitterMs = smoothedJitterMs * 0.9 + deviation * 0.1;
+        const targetDelay = clamp(24 + smoothedJitterMs * 2.2, MIN_INTERP_DELAY_MS, MAX_INTERP_DELAY_MS);
+        interpDelayMs = interpDelayMs * 0.92 + targetDelay * 0.08;
+      }
+    }
+    lastArrivalAt = now;
+
+    // Server timestamp synchronization (use monotonic tick-backed clock)
+    const serverTime = typeof msg.timestamp === 'number' ? msg.timestamp : Date.now();
+    const sampleOffset = serverTime - now;
+    if (clockOffsetMs === null) {
+      clockOffsetMs = sampleOffset;
+    } else {
+      // Fast-forward on lower latency, slow-drift otherwise to avoid jitter spikes
+      const diff = sampleOffset - clockOffsetMs;
+      if (Math.abs(diff) > 250) {
+        clockOffsetMs = sampleOffset;
+      } else {
+        clockOffsetMs += diff * 0.06;
+      }
+    }
+
+    const lastSnap = snapshots.length > 0 ? snapshots[snapshots.length - 1] : null;
+    if (lastSnap && (lastSnap.state.phase !== msg.phase || msg.tick < lastSnap.state.tick)) {
+      snapshots.length = 0;
+    }
+
+    // Ensure strictly increasing snapshot time even if 2 packets share the same ms
+    let snapTime = serverTime;
+    if (snapshots.length > 0 && snapTime <= snapshots[snapshots.length - 1].time) {
+      snapTime = snapshots[snapshots.length - 1].time + 16.67;
+    }
+
+    snapshots.push({ time: snapTime, recvAt: now, state: msg });
+    while (snapshots.length > MAX_SNAPSHOTS) {
+      snapshots.shift();
+    }
   }
 
   function handleServerMessage(msg) {
@@ -257,6 +336,7 @@
           if (phase !== prevPhase) {
             if (phase === 'playing' || phase === 'calibration') {
               manualLobbyOpen = false;
+              snapshots.length = 0;
               renderer.clearEffects();
             }
           }
@@ -293,14 +373,7 @@
           phase = msg.phase;
         }
 
-        // Push into interpolation buffer
-        if (!currState || currState.phase !== msg.phase || msg.tick < currState.tick) {
-          prevState = msg;
-        } else {
-          prevState = currState;
-        }
-        currState = msg;
-        lastStateAt = performance.now();
+        pushSnapshot(msg);
 
         if (phase !== prevPhase) {
           if (phase === 'playing' || phase === 'calibration') {
@@ -354,7 +427,6 @@
   }
 
   function updateLobbyUI() {
-    // Left side card
     const leftMine = mySide === 'left';
     const leftTakenByOther = takenSides.left && !leftMine;
     btnSideLeft.classList.toggle('is-mine', leftMine);
@@ -366,7 +438,6 @@
         ? 'Belegt'
         : 'Frei';
 
-    // Right side card
     const rightMine = mySide === 'right';
     const rightTakenByOther = takenSides.right && !rightMine;
     btnSideRight.classList.toggle('is-mine', rightMine);
@@ -378,7 +449,6 @@
         ? 'Belegt'
         : 'Frei';
 
-    // Resume button when manually opened lobby during active session
     const canResume = phase === 'playing' || phase === 'calibration';
     btnResumeGame.classList.toggle('hidden', !canResume);
   }
@@ -397,67 +467,95 @@
   }
 
   function updateHudFromState(state) {
-    hudScoreLeft.textContent = String(state.scores ? state.scores.left : 0);
-    hudScoreRight.textContent = String(state.scores ? state.scores.right : 0);
+    const sLeft = state.scores ? state.scores.left : 0;
+    const sRight = state.scores ? state.scores.right : 0;
+    if (hudCache.scoreLeft !== sLeft) {
+      hudCache.scoreLeft = sLeft;
+      hudScoreLeft.textContent = String(sLeft);
+    }
+    if (hudCache.scoreRight !== sRight) {
+      hudCache.scoreRight = sRight;
+      hudScoreRight.textContent = String(sRight);
+    }
 
     const viewSide = mySide || 'left';
     const enemySide = viewSide === 'left' ? 'right' : 'left';
     const player = state.players ? state.players[viewSide] : null;
     const enemy = state.players ? state.players[enemySide] : null;
 
-    if (!player || state.phase === 'calibration') {
-      hudHpBlock.classList.add('hidden');
-      hudDashBlock.classList.add('hidden');
-      hudPowerups.innerHTML = '';
-      hudEnemyHp.textContent = state.phase === 'calibration' ? 'Kalibrierungsmodus' : '';
+    const hideCombatHud = !player || state.phase === 'calibration';
+    if (hudCache.hudHiddenForCalib !== hideCombatHud) {
+      hudCache.hudHiddenForCalib = hideCombatHud;
+      hudHpBlock.classList.toggle('hidden', hideCombatHud);
+      hudDashBlock.classList.toggle('hidden', hideCombatHud);
+    }
+
+    if (hideCombatHud) {
+      if (hudCache.powerupKey !== '') {
+        hudCache.powerupKey = '';
+        hudPowerups.innerHTML = '';
+      }
+      const calibText = state.phase === 'calibration' ? 'Kalibrierungsmodus' : '';
+      if (hudCache.enemyHpText !== calibText) {
+        hudCache.enemyHpText = calibText;
+        hudEnemyHp.textContent = calibText;
+      }
       return;
     }
 
-    hudHpBlock.classList.remove('hidden');
-    hudDashBlock.classList.remove('hidden');
-
-    // HP Pips
+    // HP Pips (only update when hp, maxHp, or side changes)
     const maxHp = player.maxHp || 5;
-    if (hudHpBars.childElementCount !== maxHp) {
+    const sideClass = viewSide === 'right' ? 'is-right' : 'is-left';
+    if (hudCache.maxHp !== maxHp) {
+      hudCache.maxHp = maxHp;
       hudHpBars.innerHTML = '';
       for (let i = 0; i < maxHp; i += 1) {
         const pip = document.createElement('div');
         pip.className = 'hp-pip';
         hudHpBars.appendChild(pip);
       }
+      hudCache.hp = null;
     }
-    const sideClass = viewSide === 'right' ? 'is-right' : 'is-left';
-    for (let i = 0; i < maxHp; i += 1) {
-      const pip = hudHpBars.children[i];
-      const active = i < player.hp;
-      pip.className = `hp-pip${active ? ' active ' + sideClass : ''}`;
+    if (hudCache.hp !== player.hp || hudCache.sideClass !== sideClass) {
+      hudCache.hp = player.hp;
+      hudCache.sideClass = sideClass;
+      for (let i = 0; i < maxHp; i += 1) {
+        const pip = hudHpBars.children[i];
+        const active = i < player.hp;
+        pip.className = `hp-pip${active ? ' active ' + sideClass : ''}`;
+      }
     }
 
-    // Dash Cooldown Bar
+    // Dash Cooldown Bar (quantized to integer % to prevent redundant style writes)
     const maxCd = player.dashCooldownMax || 2.0;
-    const readyRatio = clamp(1 - (player.dashCooldown || 0) / maxCd, 0, 1);
-    hudDashFill.style.width = `${Math.round(readyRatio * 100)}%`;
-    hudDashFill.classList.toggle('cooling', readyRatio < 0.999);
+    const dashPct = Math.round(clamp(1 - (player.dashCooldown || 0) / maxCd, 0, 1) * 100);
+    if (hudCache.dashPct !== dashPct) {
+      hudCache.dashPct = dashPct;
+      hudDashFill.style.width = `${dashPct}%`;
+      hudDashFill.classList.toggle('cooling', dashPct < 100);
+    }
 
-    // Active Powerup Timers
-    const badges = [];
-    if (player.shield > 0) {
-      badges.push(`<span class="pu-badge pu-shield">SCHILD ${player.shield.toFixed(1)}s</span>`);
+    // Active Powerup Timers (quantized to 0.1s)
+    const sSec = player.shield > 0 ? player.shield.toFixed(1) : '';
+    const rSec = player.rapidFire > 0 ? player.rapidFire.toFixed(1) : '';
+    const tSec = player.tripleShot > 0 ? player.tripleShot.toFixed(1) : '';
+    const puKey = `${sSec}|${rSec}|${tSec}`;
+    if (hudCache.powerupKey !== puKey) {
+      hudCache.powerupKey = puKey;
+      const badges = [];
+      if (sSec) badges.push(`<span class="pu-badge pu-shield">SCHILD ${sSec}s</span>`);
+      if (rSec) badges.push(`<span class="pu-badge pu-rapid">RAPID ${rSec}s</span>`);
+      if (tSec) badges.push(`<span class="pu-badge pu-triple">TRIPLE ${tSec}s</span>`);
+      hudPowerups.innerHTML = badges.join('');
     }
-    if (player.rapidFire > 0) {
-      badges.push(`<span class="pu-badge pu-rapid">RAPID ${player.rapidFire.toFixed(1)}s</span>`);
-    }
-    if (player.tripleShot > 0) {
-      badges.push(`<span class="pu-badge pu-triple">TRIPLE ${player.tripleShot.toFixed(1)}s</span>`);
-    }
-    hudPowerups.innerHTML = badges.join('');
 
     // Opponent HP compact indicator
-    if (enemy) {
-      const enemyLabel = enemySide === 'left' ? 'PC 1' : 'PC 2';
-      hudEnemyHp.textContent = `Gegner (${enemyLabel}): ${enemy.hp}/${enemy.maxHp} HP`;
-    } else {
-      hudEnemyHp.textContent = '';
+    const enemyText = enemy
+      ? `Gegner (${enemySide === 'left' ? 'PC 1' : 'PC 2'}): ${enemy.hp}/${enemy.maxHp} HP`
+      : '';
+    if (hudCache.enemyHpText !== enemyText) {
+      hudCache.enemyHpText = enemyText;
+      hudEnemyHp.textContent = enemyText;
     }
   }
 
@@ -512,20 +610,15 @@
     }
   }
 
-  // ==================== INTERPOLATION ====================
-  function buildInterpolatedState(now) {
-    if (!currState) return null;
-    if (!prevState || prevState === currState) return currState;
-
-    const alpha = clamp((now - lastStateAt) / SERVER_TICK_MS, 0, 1.25);
-
+  // ==================== INTERPOLATION (JITTER-BUFFERED) ====================
+  function interpolateBetween(stateA, stateB, alpha) {
     const interpPlayer = (side) => {
-      const a = prevState.players && prevState.players[side];
-      const b = currState.players && currState.players[side];
+      const a = stateA.players && stateA.players[side];
+      const b = stateB.players && stateB.players[side];
       if (!b) return null;
       if (!a || !a.alive || !b.alive) return b;
       const dist = Math.hypot(b.x - a.x, b.y - a.y);
-      if (dist > 0.35) return b; // Skip interpolation on teleport/respawn
+      if (dist > 0.35) return b;
       return {
         ...b,
         x: lerp(a.x, b.x, alpha),
@@ -534,17 +627,17 @@
     };
 
     const prevProjMap = new Map();
-    if (Array.isArray(prevState.projectiles)) {
-      for (const p of prevState.projectiles) {
+    if (Array.isArray(stateA.projectiles)) {
+      for (const p of stateA.projectiles) {
         prevProjMap.set(p.id, p);
       }
     }
 
-    const interpProjectiles = (currState.projectiles || []).map((proj) => {
+    const interpProjectiles = (stateB.projectiles || []).map((proj) => {
       const prev = prevProjMap.get(proj.id);
       if (prev) {
         const dist = Math.hypot(proj.x - prev.x, proj.y - prev.y);
-        if (dist < 0.25) {
+        if (dist < 0.3) {
           return {
             ...proj,
             x: lerp(prev.x, proj.x, alpha),
@@ -554,21 +647,85 @@
       } else if (typeof proj.prevX === 'number' && typeof proj.prevY === 'number') {
         return {
           ...proj,
-          x: lerp(proj.prevX, proj.x, clamp(alpha, 0, 1)),
-          y: lerp(proj.prevY, proj.y, clamp(alpha, 0, 1))
+          x: lerp(proj.prevX, proj.x, alpha),
+          y: lerp(proj.prevY, proj.y, alpha)
         };
       }
       return proj;
     });
 
     return {
-      ...currState,
+      ...stateB,
       players: {
         left: interpPlayer('left'),
         right: interpPlayer('right')
       },
       projectiles: interpProjectiles
     };
+  }
+
+  function extrapolateState(state, extraSec) {
+    if (extraSec <= 0.0005) return state;
+
+    const extrapPlayer = (side) => {
+      const p = state.players && state.players[side];
+      if (!p || !p.alive) return p;
+      return {
+        ...p,
+        x: p.x + (p.vx || 0) * extraSec,
+        y: clamp(p.y + (p.vy || 0) * extraSec, p.radius + 0.02, 1.0 - p.radius - 0.02)
+      };
+    };
+
+    const extrapProjectiles = (state.projectiles || []).map((proj) => ({
+      ...proj,
+      x: proj.x + (proj.vx || 0) * extraSec,
+      y: clamp(proj.y + (proj.vy || 0) * extraSec, proj.radius, 1.0 - proj.radius)
+    }));
+
+    return {
+      ...state,
+      players: {
+        left: extrapPlayer('left'),
+        right: extrapPlayer('right')
+      },
+      projectiles: extrapProjectiles
+    };
+  }
+
+  function buildInterpolatedState(now) {
+    if (snapshots.length === 0) return null;
+    if (snapshots.length === 1 || clockOffsetMs === null) {
+      return snapshots[snapshots.length - 1].state;
+    }
+
+    const renderTime = now + clockOffsetMs - interpDelayMs;
+
+    // If renderTime is older than our oldest buffered snapshot, use oldest
+    if (renderTime <= snapshots[0].time) {
+      return snapshots[0].state;
+    }
+
+    // If renderTime is ahead of newest snapshot (packet briefly delayed over Wi-Fi),
+    // smoothly extrapolate using velocity up to MAX_EXTRAPOLATION_SEC
+    const newest = snapshots[snapshots.length - 1];
+    if (renderTime >= newest.time) {
+      const extraSec = clamp((renderTime - newest.time) / 1000, 0, MAX_EXTRAPOLATION_SEC);
+      return extrapolateState(newest.state, extraSec);
+    }
+
+    // Find the two snapshots bracketing renderTime
+    for (let i = snapshots.length - 1; i >= 1; i -= 1) {
+      const snapA = snapshots[i - 1];
+      const snapB = snapshots[i];
+      if (renderTime >= snapA.time && renderTime <= snapB.time) {
+        const span = Math.max(1, snapB.time - snapA.time);
+        const alpha = clamp((renderTime - snapA.time) / span, 0, 1);
+        return interpolateBetween(snapA.state, snapB.state, alpha);
+      }
+    }
+
+    return newest.state;
   }
 
   // ==================== EVENT LISTENERS ====================
@@ -737,7 +894,11 @@
 
   canvas.addEventListener('mousemove', (e) => {
     const h = window.innerHeight || 1;
-    aimY = clamp(e.clientY / h, 0.0, 1.0);
+    const nextAim = clamp(e.clientY / h, 0.0, 1.0);
+    if (aimY === null || Math.abs(nextAim - aimY) >= AIM_EPSILON) {
+      aimY = nextAim;
+      aimDirty = true;
+    }
   });
 
   canvas.addEventListener('mousedown', (e) => {
@@ -766,11 +927,30 @@
   function frame(now) {
     const dt = clamp((now - lastFrameAt) / 1000, 0.001, 0.05);
     lastFrameAt = now;
+    frameCount += 1;
 
-    // 60 Hz input heartbeat while playing so aimY and held keys stay fresh
-    if (phase === 'playing' && !manualLobbyOpen && mySide) {
-      if (now - lastInputSentAt >= INPUT_HEARTBEAT_MS) {
-        sendInputNow();
+    // Only transmit mouse aim changes at <= 30 Hz when aim actually moved
+    if (aimDirty && phase === 'playing' && !manualLobbyOpen && mySide) {
+      if (now - lastAimSentAt >= AIM_SEND_INTERVAL_MS) {
+        if (lastSentAimY === null || Math.abs(aimY - lastSentAimY) >= AIM_EPSILON) {
+          sendInputNow();
+        } else {
+          aimDirty = false;
+        }
+      }
+    }
+
+    // Update FPS / Net Hz readout twice per second
+    const perfElapsed = now - lastPerfSampleAt;
+    if (perfElapsed >= 500) {
+      const fps = Math.round((frameCount * 1000) / perfElapsed);
+      const hz = Math.round((packetCount * 1000) / perfElapsed);
+      frameCount = 0;
+      packetCount = 0;
+      lastPerfSampleAt = now;
+      if (hudPerf) {
+        hudPerf.textContent = `${fps} FPS · ${hz} Hz`;
+        hudPerf.classList.toggle('perf-warn', fps < 45 || (phase === 'playing' && hz < 40));
       }
     }
 
